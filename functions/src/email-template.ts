@@ -736,3 +736,25 @@ export function renderEmailHtml({ title, body, ctaLabel, ctaUrl }: EmailContent)
     </div>
   `
 }
+
+// shortcut: regex strip, not a full allowlist sanitizer; fine while only admins can call sendGroupEmail, swap for one if non-admins ever can.
+export function stripUnsafeHtml(html: string): string {
+  return html
+    .replace(/<(script|style|iframe|object|embed|form)[\s\S]*?<\/\1>/gi, '')
+    .replace(/<(script|style|iframe|object|embed|form|input|button|meta|link)\b[^>]*>/gi, '')
+    .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/(href|src)\s*=\s*(["']?)\s*javascript:/gi, '$1=$2#')
+}
+
+/** The name a group email is sent and signed as. */
+export function groupEmailSenderName(profile: { firstName?: string; lastName?: string; displayName?: string | null } | undefined) {
+  return [profile?.firstName, profile?.lastName].filter(Boolean).join(' ') || profile?.displayName || 'ARS Dream'
+}
+
+/**
+ * A group email (sendGroupEmail): plain and unbranded so it reads like a personal email from the admin's
+ * own inbox (Gmail's default font), signed with their name. Also used by the admin's Preview.
+ */
+export function groupEmailHtml(safeBodyHtml: string, senderName: string): string {
+  return `<div style="font-family: Arial, Helvetica, sans-serif; font-size: 14px; line-height: 1.5; color: #222222;">${safeBodyHtml}<br><br>--<br>${escapeHtml(senderName)}<br>ARS Dream Sports</div>`
+}

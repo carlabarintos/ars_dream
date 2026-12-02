@@ -2,7 +2,7 @@ import { HttpsError, onCall, type CallableRequest } from 'firebase-functions/v2/
 
 import { auth, db, storage } from './admin.js'
 import { EMAIL_PATTERN } from './create-user.js'
-import { escapeHtml } from './email-template.js'
+import { groupEmailHtml, groupEmailSenderName, stripUnsafeHtml } from './email-template.js'
 import { getTargetUserDocs } from './on-announcement-created.js'
 import { requireAdmin } from './require-admin.js'
 import { NO_REPLY_EMAIL, resendApiKey, sendEmail } from './send-email.js'
@@ -27,21 +27,6 @@ interface SendGroupEmailInput {
   html: string
   /** Storage paths under group-email-attachments/, uploaded by the admin client. */
   attachmentPaths?: string[]
-}
-
-// shortcut: regex strip, not a full allowlist sanitizer; fine while only admins can call this, swap for one if non-admins ever can.
-function stripUnsafeHtml(html: string): string {
-  return html
-    .replace(/<(script|style|iframe|object|embed|form)[\s\S]*?<\/\1>/gi, '')
-    .replace(/<(script|style|iframe|object|embed|form|input|button|meta|link)\b[^>]*>/gi, '')
-    .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    .replace(/(href|src)\s*=\s*(["']?)\s*javascript:/gi, '$1=$2#')
-}
-
-/** Plain, unbranded body so it reads like a personal email from the admin's own inbox (Gmail's default font). */
-function plainEmailHtml(safeBodyHtml: string, signature: string): string {
-  const text = (value: string) => escapeHtml(value).replace(/\n/g, '<br>')
-  return `<div style="font-family: Arial, Helvetica, sans-serif; font-size: 14px; line-height: 1.5; color: #222222;">${safeBodyHtml}<br><br>--<br>${text(signature)}</div>`
 }
 
 /** Downloads the admin's uploaded files so they're sent as real attachments, not links. */
@@ -115,14 +100,14 @@ export const sendGroupEmail = onCall<SendGroupEmailInput>(
     if (recipients.length === 0 && cc.length === 0) throw new HttpsError('failed-precondition', 'No one to email in that group.')
 
     const admin = (await db.collection('users').doc(adminUid).get()).data()
-    const adminName = [admin?.firstName, admin?.lastName].filter(Boolean).join(' ') || admin?.displayName || 'ARS Dream'
+    const adminName = groupEmailSenderName(admin)
     const adminEmail = admin?.email ?? (await auth.getUser(adminUid)).email ?? undefined
     const inline = await inlineImages(stripUnsafeHtml(body))
     const attachments = [...inline.attachments, ...(await loadAttachments((request.data.attachmentPaths ?? []).map(String)))]
     if (attachments.reduce((total, file) => total + file.content.length, 0) > MAX_ATTACHMENT_BYTES) {
       throw new HttpsError('invalid-argument', 'Images and attachments add up to more than 25MB.')
     }
-    const html = plainEmailHtml(inline.html, `${adminName}\nARS Dream Sports`)
+    const html = groupEmailHtml(inline.html, adminName)
 
     let remaining = recipients
     let batchCc = cc

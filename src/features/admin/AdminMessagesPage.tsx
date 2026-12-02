@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react'
-import { PaperclipIcon, XIcon } from 'lucide-react'
+import { EyeIcon, PaperclipIcon, XIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { Badge } from '@/components/ui/badge'
@@ -36,6 +36,8 @@ import {
 import { ThreadView } from '@/features/messages/ThreadView'
 import { useAllPersonalThreads, useAnnouncements, usePersonalThreadMessages } from '@/features/messages/use-messages'
 import type { AnnouncementAudience, PersonalThread } from '@/types'
+
+import { groupEmailHtml, groupEmailSenderName, stripUnsafeHtml } from '../../../functions/src/email-template'
 
 function formatThreadTime(timestamp: PersonalThread['lastMessageAt']) {
   if (!timestamp) return '—'
@@ -420,6 +422,77 @@ function AnnouncementsTab() {
   )
 }
 
+/** The email as recipients will see it, built by the same groupEmailHtml the server sends. */
+function GroupEmailPreview({
+  subject,
+  html,
+  to,
+  cc,
+  attachments,
+  disabled,
+}: {
+  subject: string
+  html: string
+  to: string
+  cc: string
+  attachments: File[]
+  disabled: boolean
+}) {
+  const profile = useAuthStore((state) => state.profile)
+  const senderName = groupEmailSenderName(profile ?? undefined)
+  const [frameHeight, setFrameHeight] = useState(200)
+
+  return (
+    <Dialog>
+      <DialogTrigger asChild>
+        <Button type="button" variant="outline" disabled={disabled}>
+          <EyeIcon />
+          Preview
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>{subject.trim() || '(no subject)'}</DialogTitle>
+          <DialogDescription>Preview: this is how the email will look to recipients.</DialogDescription>
+        </DialogHeader>
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-b border-border pb-3 text-sm">
+          <dt className="text-muted-foreground">From</dt>
+          <dd>
+            {senderName} | ARS Dream <span className="text-muted-foreground">(replies to {profile?.email ?? 'you'})</span>
+          </dd>
+          <dt className="text-muted-foreground">Bcc</dt>
+          <dd>{to}</dd>
+          {cc.trim() && (
+            <>
+              <dt className="text-muted-foreground">Cc</dt>
+              <dd className="break-all">{cc}</dd>
+            </>
+          )}
+        </dl>
+        <iframe
+          title="Email preview"
+          // No scripts; same-origin only so the frame can be sized to its content.
+          sandbox="allow-same-origin"
+          srcDoc={`<!doctype html><html><body style="margin: 0;">${groupEmailHtml(stripUnsafeHtml(html), senderName)}</body></html>`}
+          className="w-full rounded-md border border-border bg-white"
+          style={{ height: frameHeight }}
+          onLoad={(event) => setFrameHeight((event.currentTarget.contentDocument?.body.scrollHeight ?? 184) + 16)}
+        />
+        {attachments.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {attachments.map((file, index) => (
+              <Badge key={`${file.name}-${index}`} variant="secondary" className="gap-1">
+                <PaperclipIcon className="size-3" />
+                {file.name} ({Math.ceil(file.size / 1024)} KB)
+              </Badge>
+            ))}
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 function GroupEmailTab() {
   const { marathons } = useAllMarathons()
   const [audience, setAudience] = useState<AnnouncementAudience>('all')
@@ -597,9 +670,25 @@ function GroupEmailTab() {
         addresses are visible to everyone. Replies go to your email.
       </p>
 
-      <Button type="submit" className="self-start" loading={isSending} disabled={uploadingImages > 0}>
-        Send email
-      </Button>
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" loading={isSending} disabled={uploadingImages > 0}>
+          Send email
+        </Button>
+        <GroupEmailPreview
+          subject={subject}
+          html={html}
+          to={
+            audience === 'users'
+              ? `${targetUserIds.length} selected ${targetUserIds.length === 1 ? 'user' : 'users'}`
+              : audience === 'all'
+                ? 'All users'
+                : `${AUDIENCE_OPTIONS.find((option) => option.value === audience)!.label}: ${marathons.find((m) => m.id === targetMarathonId)?.title ?? '(no marathon chosen)'}`
+          }
+          cc={cc}
+          attachments={attachments}
+          disabled={uploadingImages > 0}
+        />
+      </div>
     </form>
   )
 }
