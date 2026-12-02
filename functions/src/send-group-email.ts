@@ -72,7 +72,11 @@ async function inlineImages(html: string) {
   return {
     html: html.replace(
       imgTag,
-      (_, path: string) => `<img src="cid:${cidByPath.get(unescape(path))}" alt="" style="max-width: 100%; height: auto;" />`,
+      (tag: string, path: string) => {
+        // Keep the size the admin dragged or picked in the editor.
+        const width = /(?:^|[;\s"])width:\s*(\d{1,3}%)/i.exec(tag)?.[1]
+        return `<img src="cid:${cidByPath.get(unescape(path))}" alt="" style="${width ? `width: ${width}; ` : ''}max-width: 100%; height: auto;" />`
+      },
     ),
     attachments: files.map((file, index) => ({ ...file, inlineContentId: `image${index + 1}` })),
   }
