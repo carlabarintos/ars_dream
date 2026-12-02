@@ -3,6 +3,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   onSnapshot,
   orderBy,
   query,
@@ -138,6 +139,23 @@ export async function uploadGroupEmailAttachment(file: File): Promise<string> {
 export async function uploadGroupEmailImage(file: File) {
   const path = await uploadGroupEmailAttachment(file)
   return { path, url: await getDownloadURL(ref(storage, path)) }
+}
+
+const groupEmailSettingsRef = doc(db, 'settings', 'groupEmail')
+
+/** Shared by every admin's group emails: the From name, and the signature (text and images, e.g. a banner) appended to each. */
+export interface GroupEmailSettings {
+  fromName: string
+  signatureHtml: string
+}
+
+export async function getGroupEmailSettings(): Promise<GroupEmailSettings> {
+  const data = (await getDoc(groupEmailSettingsRef)).data()
+  return { fromName: data?.fromName ?? '', signatureHtml: data?.signatureHtml ?? '' }
+}
+
+export async function saveGroupEmailSettings(settings: GroupEmailSettings) {
+  await setDoc(groupEmailSettingsRef, settings, { merge: true })
 }
 
 const sendGroupEmailCallable = httpsCallable<GroupEmailInput, { sent: number; failed: number }>(functions, 'sendGroupEmail')

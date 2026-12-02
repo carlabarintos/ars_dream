@@ -2,7 +2,7 @@ import { HttpsError, onCall, type CallableRequest } from 'firebase-functions/v2/
 
 import { auth, db, storage } from './admin.js'
 import { EMAIL_PATTERN } from './create-user.js'
-import { groupEmailHtml, groupEmailSenderName, stripUnsafeHtml } from './email-template.js'
+import { DEFAULT_GROUP_EMAIL_FROM_NAME, groupEmailHtml, stripUnsafeHtml } from './email-template.js'
 import { getTargetUserDocs } from './on-announcement-created.js'
 import { requireAdmin } from './require-admin.js'
 import { NO_REPLY_EMAIL, resendApiKey, sendEmail } from './send-email.js'
@@ -100,14 +100,17 @@ export const sendGroupEmail = onCall<SendGroupEmailInput>(
     if (recipients.length === 0 && cc.length === 0) throw new HttpsError('failed-precondition', 'No one to email in that group.')
 
     const admin = (await db.collection('users').doc(adminUid).get()).data()
-    const adminName = groupEmailSenderName(admin)
     const adminEmail = admin?.email ?? (await auth.getUser(adminUid)).email ?? undefined
-    const inline = await inlineImages(stripUnsafeHtml(body))
+    const settings = (await db.collection('settings').doc('groupEmail').get()).data()
+    const fromName = String(settings?.fromName ?? '').trim() || DEFAULT_GROUP_EMAIL_FROM_NAME
+    const signature = String(settings?.signatureHtml ?? '')
+    // The signature goes through inlineImages too, so a banner image in it is embedded like the message's.
+    const inline = await inlineImages(groupEmailHtml(stripUnsafeHtml(body), stripUnsafeHtml(signature)))
     const attachments = [...inline.attachments, ...(await loadAttachments((request.data.attachmentPaths ?? []).map(String)))]
     if (attachments.reduce((total, file) => total + file.content.length, 0) > MAX_ATTACHMENT_BYTES) {
       throw new HttpsError('invalid-argument', 'Images and attachments add up to more than 25MB.')
     }
-    const html = groupEmailHtml(inline.html, adminName)
+    const html = inline.html
 
     let remaining = recipients
     let batchCc = cc
@@ -120,7 +123,7 @@ export const sendGroupEmail = onCall<SendGroupEmailInput>(
         cc: batchCc,
         bcc: remaining.slice(0, batchSize),
         replyTo: adminEmail,
-        fromName: `${adminName} | ARS Dream`,
+        fromName,
         subject,
         html,
         attachments,

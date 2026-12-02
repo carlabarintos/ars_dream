@@ -22,11 +22,14 @@ export function RichTextEditor({
   onChange,
   onUploadImage,
   id,
+  initialHtml,
 }: {
   onChange: (html: string) => void
   /** Uploads an inserted image; `url` shows it in the editor, `path` is kept on the <img> as data-storage-path. */
   onUploadImage: (file: File) => Promise<{ url: string; path: string }>
   id?: string
+  /** Starting content, e.g. a saved signature. Only read on mount. */
+  initialHtml?: string
 }) {
   const editorRef = useRef<HTMLDivElement>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
@@ -225,6 +228,7 @@ export function RichTextEditor({
           aria-multiline="true"
           contentEditable
           suppressContentEditableWarning
+          dangerouslySetInnerHTML={initialHtml ? { __html: initialHtml } : undefined}
           className="min-h-48 px-3 py-2 text-sm outline-none [&_a]:text-primary [&_img]:my-1 [&_img]:inline-block [&_a]:underline [&_ol]:list-decimal [&_ol]:pl-6 [&_ul]:list-disc [&_ul]:pl-6"
           onInput={(event) => onChange(event.currentTarget.innerHTML)}
           onPaste={(event) => takeImageFiles(event, event.clipboardData)}

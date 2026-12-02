@@ -746,15 +746,13 @@ export function stripUnsafeHtml(html: string): string {
     .replace(/(href|src)\s*=\s*(["']?)\s*javascript:/gi, '$1=$2#')
 }
 
-/** The name a group email is sent and signed as. */
-export function groupEmailSenderName(profile: { firstName?: string; lastName?: string; displayName?: string | null } | undefined) {
-  return [profile?.firstName, profile?.lastName].filter(Boolean).join(' ') || profile?.displayName || 'ARS Dream'
-}
+/** The From name of a group email when an admin hasn't set one (settings/groupEmail). */
+export const DEFAULT_GROUP_EMAIL_FROM_NAME = 'ARS Dream'
 
 /**
  * A group email (sendGroupEmail): plain and unbranded so it reads like a personal email from the admin's
- * own inbox (Gmail's default font), signed with their name. Also used by the admin's Preview.
+ * own inbox (Gmail's default font), followed by the admin-set signature (settings/groupEmail). Also used by the admin's Preview.
  */
-export function groupEmailHtml(safeBodyHtml: string, senderName: string): string {
-  return `<div style="font-family: Arial, Helvetica, sans-serif; font-size: 14px; line-height: 1.5; color: #222222;">${safeBodyHtml}<br><br>--<br>${escapeHtml(senderName)}<br>ARS Dream Sports</div>`
+export function groupEmailHtml(safeBodyHtml: string, safeSignatureHtml = ''): string {
+  return `<div style="font-family: Arial, Helvetica, sans-serif; font-size: 14px; line-height: 1.5; color: #222222;">${safeBodyHtml}${safeSignatureHtml ? `<br><br>${safeSignatureHtml}` : ''}</div>`
 }

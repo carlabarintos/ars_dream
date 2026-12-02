@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react'
-import { EyeIcon, PaperclipIcon, XIcon } from 'lucide-react'
+import { EyeIcon, PaperclipIcon, PenLineIcon, XIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { Badge } from '@/components/ui/badge'
@@ -25,6 +25,8 @@ import { useAllMarathons } from '@/features/marathons/use-marathons'
 import {
   createAnnouncement,
   deleteAnnouncement,
+  getGroupEmailSettings,
+  saveGroupEmailSettings,
   sendGroupEmail,
   uploadGroupEmailAttachment,
   uploadGroupEmailImage,
@@ -32,12 +34,13 @@ import {
   sendPersonalMessage,
   uploadAnnouncementBanner,
   type AnnouncementInput,
+  type GroupEmailSettings,
 } from '@/features/messages/api'
 import { ThreadView } from '@/features/messages/ThreadView'
 import { useAllPersonalThreads, useAnnouncements, usePersonalThreadMessages } from '@/features/messages/use-messages'
 import type { AnnouncementAudience, PersonalThread } from '@/types'
 
-import { groupEmailHtml, groupEmailSenderName, stripUnsafeHtml } from '../../../functions/src/email-template'
+import { DEFAULT_GROUP_EMAIL_FROM_NAME, groupEmailHtml, stripUnsafeHtml } from '../../../functions/src/email-template'
 
 function formatThreadTime(timestamp: PersonalThread['lastMessageAt']) {
   if (!timestamp) return '—'
@@ -422,10 +425,99 @@ function AnnouncementsTab() {
   )
 }
 
+/** Edits the From name and the signature (text and images, e.g. a banner) of every group email. */
+function GroupEmailSettingsDialog({
+  settings,
+  onSaved,
+}: {
+  settings: GroupEmailSettings
+  onSaved: (settings: GroupEmailSettings) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [fromName, setFromName] = useState(settings.fromName)
+  const [draft, setDraft] = useState(settings.signatureHtml)
+  const [isSaving, setIsSaving] = useState(false)
+  const [uploadingImages, setUploadingImages] = useState(0)
+
+  async function uploadImage(file: File) {
+    setUploadingImages((count) => count + 1)
+    try {
+      return await uploadGroupEmailImage(file)
+    } finally {
+      setUploadingImages((count) => count - 1)
+    }
+  }
+
+  async function handleSave() {
+    const empty = !new DOMParser().parseFromString(draft, 'text/html').body.textContent?.trim() && !/<img\b/i.test(draft)
+    setIsSaving(true)
+    try {
+      const saved = { fromName: fromName.trim(), signatureHtml: empty ? '' : draft }
+      await saveGroupEmailSettings(saved)
+      onSaved(saved)
+      toast.success('Email settings saved.')
+      setOpen(false)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Something went wrong')
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (next) {
+          setFromName(settings.fromName)
+          setDraft(settings.signatureHtml)
+        }
+        setOpen(next)
+      }}
+    >
+      <DialogTrigger asChild>
+        <Button type="button" variant="outline">
+          <PenLineIcon />
+          From &amp; signature
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>From &amp; signature</DialogTitle>
+          <DialogDescription>Used on every group email, for all admins.</DialogDescription>
+        </DialogHeader>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="group-email-from-name">From name</Label>
+          <Input
+            id="group-email-from-name"
+            placeholder={DEFAULT_GROUP_EMAIL_FROM_NAME}
+            value={fromName}
+            onChange={(e) => setFromName(e.target.value)}
+          />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label>Signature</Label>
+          <RichTextEditor initialHtml={settings.signatureHtml} onChange={setDraft} onUploadImage={uploadImage} />
+          <p className="text-muted-foreground text-xs">
+            Added to the end of the message. Insert an image for a banner. Leave it empty for no signature.
+          </p>
+        </div>
+        {uploadingImages > 0 && <p className="text-muted-foreground text-xs">Uploading image…</p>}
+        <div className="flex justify-end">
+          <Button type="button" loading={isSaving} disabled={uploadingImages > 0} onClick={handleSave}>
+            Save
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 /** The email as recipients will see it, built by the same groupEmailHtml the server sends. */
 function GroupEmailPreview({
   subject,
   html,
+  settings,
   to,
   cc,
   attachments,
@@ -433,13 +525,13 @@ function GroupEmailPreview({
 }: {
   subject: string
   html: string
+  settings: GroupEmailSettings
   to: string
   cc: string
   attachments: File[]
   disabled: boolean
 }) {
   const profile = useAuthStore((state) => state.profile)
-  const senderName = groupEmailSenderName(profile ?? undefined)
   const [frameHeight, setFrameHeight] = useState(200)
 
   return (
@@ -458,7 +550,7 @@ function GroupEmailPreview({
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-b border-border pb-3 text-sm">
           <dt className="text-muted-foreground">From</dt>
           <dd>
-            {senderName} | ARS Dream <span className="text-muted-foreground">(replies to {profile?.email ?? 'you'})</span>
+            {settings.fromName.trim() || DEFAULT_GROUP_EMAIL_FROM_NAME} <span className="text-muted-foreground">(replies to {profile?.email ?? 'you'})</span>
           </dd>
           <dt className="text-muted-foreground">Bcc</dt>
           <dd>{to}</dd>
@@ -473,7 +565,7 @@ function GroupEmailPreview({
           title="Email preview"
           // No scripts; same-origin only so the frame can be sized to its content.
           sandbox="allow-same-origin"
-          srcDoc={`<!doctype html><html><body style="margin: 0;">${groupEmailHtml(stripUnsafeHtml(html), senderName)}</body></html>`}
+          srcDoc={`<!doctype html><html><body style="margin: 0;">${groupEmailHtml(stripUnsafeHtml(html), stripUnsafeHtml(settings.signatureHtml))}</body></html>`}
           className="w-full rounded-md border border-border bg-white"
           style={{ height: frameHeight }}
           onLoad={(event) => setFrameHeight((event.currentTarget.contentDocument?.body.scrollHeight ?? 184) + 16)}
@@ -505,6 +597,11 @@ function GroupEmailTab() {
   const [attachments, setAttachments] = useState<File[]>([])
   const [isSending, setIsSending] = useState(false)
   const [uploadingImages, setUploadingImages] = useState(0)
+  const [settings, setSettings] = useState<GroupEmailSettings>({ fromName: '', signatureHtml: '' })
+
+  useEffect(() => {
+    getGroupEmailSettings().then(setSettings, () => toast.error("Couldn't load the email settings."))
+  }, [])
 
   async function uploadImage(file: File) {
     setUploadingImages((count) => count + 1)
@@ -666,7 +763,7 @@ function GroupEmailTab() {
         </Label>
       </div>
       <p className="text-muted-foreground text-xs">
-        Sent as a plain email from you, signed with your name. Recipients are BCC'd so they can't see each other; Cc'd
+        Sent as a plain email with the shared From name and signature. Recipients are BCC'd so they can't see each other; Cc'd
         addresses are visible to everyone. Replies go to your email.
       </p>
 
@@ -677,6 +774,7 @@ function GroupEmailTab() {
         <GroupEmailPreview
           subject={subject}
           html={html}
+          settings={settings}
           to={
             audience === 'users'
               ? `${targetUserIds.length} selected ${targetUserIds.length === 1 ? 'user' : 'users'}`
@@ -688,6 +786,7 @@ function GroupEmailTab() {
           attachments={attachments}
           disabled={uploadingImages > 0}
         />
+        <GroupEmailSettingsDialog settings={settings} onSaved={setSettings} />
       </div>
     </form>
   )
