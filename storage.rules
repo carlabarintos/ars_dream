@@ -70,6 +70,12 @@ service firebase.storage {
         request.resource.contentType.matches('image/.*');
     }
 
+    // Files attached to admin group emails (sendGroupEmail reads them with the Admin SDK). Private to admins.
+    match /group-email-attachments/{allPaths=**} {
+      allow read: if isAdmin();
+      allow write: if isAdmin() && request.resource.size < 25 * 1024 * 1024;
+    }
+
     // Each package's "standard offer" image, previewed by an admin and sendable to a
     // registrant via chat when accepting them — public-facing like the photos above.
     match /marathon-package-offers/{allPaths=**} {

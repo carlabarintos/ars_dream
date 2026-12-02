@@ -19,6 +19,7 @@ export { checkRunnerLinks, claimRunnerInvite, onRegistrationRunnersChange, resen
 export { onRegistrationCreated } from './booking-event.js'
 export { onNewPersonalMessage } from './on-new-personal-message.js'
 export { onAnnouncementCreated } from './on-announcement-created.js'
+export { sendGroupEmail } from './send-group-email.js'
 export { flagOverdueRegistrations } from './flag-overdue-registrations.js'
 export { submitReview } from './submit-review.js'
 

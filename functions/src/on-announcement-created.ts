@@ -27,7 +27,7 @@ function hasCompletedQuestionnaire(questions: MarathonQuestion[], answers: Quest
   return questions.filter((q) => q.required).every((q) => isQuestionAnswered(q, answerValues[q.id]))
 }
 
-async function getTargetUserDocs(
+export async function getTargetUserDocs(
   audience: string,
   targetMarathonId: string | undefined,
   targetUserIds: string[] | undefined,

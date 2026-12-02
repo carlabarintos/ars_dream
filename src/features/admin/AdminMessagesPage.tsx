@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react'
-import { XIcon } from 'lucide-react'
+import { PaperclipIcon, XIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { Badge } from '@/components/ui/badge'
@@ -18,12 +18,16 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
+import { RichTextEditor } from '@/features/admin/RichTextEditor'
 import { useAuthStore } from '@/features/auth/auth-store'
 import { formatUserName, useAllUsers, useUserProfilesByIds } from '@/features/auth/use-user-profiles'
 import { useAllMarathons } from '@/features/marathons/use-marathons'
 import {
   createAnnouncement,
   deleteAnnouncement,
+  sendGroupEmail,
+  uploadGroupEmailAttachment,
+  uploadGroupEmailImage,
   markPersonalThreadRead,
   sendPersonalMessage,
   uploadAnnouncementBanner,
@@ -416,24 +420,212 @@ function AnnouncementsTab() {
   )
 }
 
+function GroupEmailTab() {
+  const { marathons } = useAllMarathons()
+  const [audience, setAudience] = useState<AnnouncementAudience>('all')
+  const [targetMarathonId, setTargetMarathonId] = useState('')
+  const [targetUserIds, setTargetUserIds] = useState<string[]>([])
+  const [cc, setCc] = useState('')
+  const [subject, setSubject] = useState('')
+  const [html, setHtml] = useState('')
+  const [editorKey, setEditorKey] = useState(0)
+  const [attachments, setAttachments] = useState<File[]>([])
+  const [isSending, setIsSending] = useState(false)
+  const [uploadingImages, setUploadingImages] = useState(0)
+
+  async function uploadImage(file: File) {
+    setUploadingImages((count) => count + 1)
+    try {
+      return await uploadGroupEmailImage(file)
+    } finally {
+      setUploadingImages((count) => count - 1)
+    }
+  }
+
+  function handleAttach(event: ChangeEvent<HTMLInputElement>) {
+    const files = [...(event.target.files ?? [])]
+    event.target.value = ''
+    const total = [...attachments, ...files].reduce((sum, file) => sum + file.size, 0)
+    if (total > 25 * 1024 * 1024) {
+      toast.error('Attachments can add up to 25MB.')
+      return
+    }
+    setAttachments([...attachments, ...files])
+  }
+
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault()
+    const message = new DOMParser().parseFromString(html, 'text/html').body
+    if (!message.textContent?.trim() && !message.querySelector('img')) {
+      toast.error('Write a message.')
+      return
+    }
+    if ((audience === 'marathon' || audience === 'marathon_confirmed') && !targetMarathonId) {
+      toast.error('Choose a marathon to email.')
+      return
+    }
+    if (audience === 'users' && targetUserIds.length === 0) {
+      toast.error('Choose at least one user to email.')
+      return
+    }
+    const ccList = cc.split(/[\s,;]+/).filter(Boolean)
+    const invalidCc = ccList.filter((email) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+    if (invalidCc.length > 0) {
+      toast.error(`Invalid CC email(s): ${invalidCc.join(', ')}`)
+      return
+    }
+    if (!window.confirm(`Send "${subject.trim()}" by email now? This can't be undone.`)) return
+
+    setIsSending(true)
+    try {
+      const attachmentPaths = await Promise.all(attachments.map(uploadGroupEmailAttachment))
+      const { sent, failed } = await sendGroupEmail({
+        audience,
+        ...(audience === 'marathon' || audience === 'marathon_confirmed' ? { targetMarathonId } : {}),
+        ...(audience === 'users' ? { targetUserIds } : {}),
+        cc: ccList,
+        subject: subject.trim(),
+        html,
+        attachmentPaths,
+      })
+      if (failed > 0) {
+        toast.error(`Sent to ${sent}, but ${failed} failed. Check the function logs before resending.`)
+      } else {
+        toast.success(`Email sent to ${sent} ${sent === 1 ? 'person' : 'people'}.`)
+        setSubject('')
+        setHtml('')
+        setEditorKey((key) => key + 1)
+        setAttachments([])
+        setCc('')
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Something went wrong')
+    } finally {
+      setIsSending(false)
+    }
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="flex flex-col gap-3 rounded-md border border-border p-4">
+      <div className="flex flex-col gap-1.5">
+        <Label>To</Label>
+        <Select value={audience} onValueChange={(value) => setAudience(value as AnnouncementAudience)}>
+          <SelectTrigger className="w-full sm:w-64">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {AUDIENCE_OPTIONS.map((option) => (
+              <SelectItem key={option.value} value={option.value}>
+                {option.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+
+      {(audience === 'marathon' || audience === 'marathon_confirmed') && (
+        <div className="flex flex-col gap-1.5">
+          <Label>Marathon</Label>
+          <Select value={targetMarathonId} onValueChange={setTargetMarathonId}>
+            <SelectTrigger className="w-full sm:w-64">
+              <SelectValue placeholder="Choose a marathon…" />
+            </SelectTrigger>
+            <SelectContent>
+              {marathons.map((marathon) => (
+                <SelectItem key={marathon.id} value={marathon.id}>
+                  {marathon.title} ({marathon.status})
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
+
+      {audience === 'users' && (
+        <div className="flex flex-col gap-1.5">
+          <Label>Users</Label>
+          <UserMultiSelect selectedUserIds={targetUserIds} onChange={setTargetUserIds} />
+        </div>
+      )}
+
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="group-email-cc">Cc (optional)</Label>
+        <Input
+          id="group-email-cc"
+          placeholder="name@example.com, other@example.com"
+          value={cc}
+          onChange={(e) => setCc(e.target.value)}
+        />
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="group-email-subject">Subject</Label>
+        <Input id="group-email-subject" value={subject} onChange={(e) => setSubject(e.target.value)} required />
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="group-email-body">Message</Label>
+        <RichTextEditor key={editorKey} id="group-email-body" onChange={setHtml} onUploadImage={uploadImage} />
+        {uploadingImages > 0 && <p className="text-muted-foreground text-xs">Uploading image…</p>}
+      </div>
+      <div className="flex flex-col gap-1.5">
+        {attachments.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {attachments.map((file, index) => (
+              <Badge key={`${file.name}-${index}`} variant="secondary" className="gap-1">
+                <PaperclipIcon className="size-3" />
+                {file.name} ({Math.ceil(file.size / 1024)} KB)
+                <button
+                  type="button"
+                  onClick={() => setAttachments(attachments.filter((_, i) => i !== index))}
+                  aria-label={`Remove ${file.name}`}
+                >
+                  <XIcon className="size-3" />
+                </button>
+              </Badge>
+            ))}
+          </div>
+        )}
+        <Label className="self-start">
+          <span className="inline-flex cursor-pointer items-center gap-1.5 text-sm text-primary hover:underline">
+            <PaperclipIcon className="size-4" />
+            Attach files
+          </span>
+          <input type="file" multiple className="sr-only" onChange={handleAttach} />
+        </Label>
+      </div>
+      <p className="text-muted-foreground text-xs">
+        Sent as a plain email from you, signed with your name. Recipients are BCC'd so they can't see each other; Cc'd
+        addresses are visible to everyone. Replies go to your email.
+      </p>
+
+      <Button type="submit" className="self-start" loading={isSending} disabled={uploadingImages > 0}>
+        Send email
+      </Button>
+    </form>
+  )
+}
+
 export function AdminMessagesPage() {
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6 px-4 py-8">
       <div>
         <h1 className="font-display text-3xl tracking-wide">Messages</h1>
-        <p className="text-muted-foreground mt-1">Reply to user support threads and post announcements.</p>
+        <p className="text-muted-foreground mt-1">Reply to user support threads, post announcements and email groups.</p>
       </div>
 
       <Tabs defaultValue="support">
         <TabsList>
           <TabsTrigger value="support">Support inbox</TabsTrigger>
           <TabsTrigger value="announcements">Announcements</TabsTrigger>
+          <TabsTrigger value="email">Email</TabsTrigger>
         </TabsList>
         <TabsContent value="support">
           <SupportInboxTab />
         </TabsContent>
         <TabsContent value="announcements">
           <AnnouncementsTab />
+        </TabsContent>
+        <TabsContent value="email">
+          <GroupEmailTab />
         </TabsContent>
       </Tabs>
     </div>

@@ -9,9 +9,10 @@ import {
   serverTimestamp,
   setDoc,
 } from 'firebase/firestore'
+import { httpsCallable } from 'firebase/functions'
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage'
 
-import { db, storage } from '@/firebase/config'
+import { db, functions, storage } from '@/firebase/config'
 import { isBookingComplete } from '@/features/registrations/registration-flow'
 import type { Announcement, GroupMessage, Marathon, MessageSenderRole, PersonalMessage, PersonalThread, Registration } from '@/types'
 
@@ -114,6 +115,36 @@ export async function createAnnouncement(input: AnnouncementInput, createdBy: st
     createdBy,
     createdAt: serverTimestamp(),
   })
+}
+
+export interface GroupEmailInput {
+  audience: Announcement['audience']
+  targetMarathonId?: string
+  targetUserIds?: string[]
+  cc: string[]
+  subject: string
+  html: string
+  attachmentPaths: string[]
+}
+
+/** Uploads a file to attach to a group email and returns its Storage path, for `GroupEmailInput.attachmentPaths`. */
+export async function uploadGroupEmailAttachment(file: File): Promise<string> {
+  const path = `group-email-attachments/${crypto.randomUUID()}/${file.name}`
+  await uploadBytes(ref(storage, path), file)
+  return path
+}
+
+/** Uploads an image placed inside a group email's message; `url` previews it in the editor, `path` is how the server embeds it. */
+export async function uploadGroupEmailImage(file: File) {
+  const path = await uploadGroupEmailAttachment(file)
+  return { path, url: await getDownloadURL(ref(storage, path)) }
+}
+
+const sendGroupEmailCallable = httpsCallable<GroupEmailInput, { sent: number; failed: number }>(functions, 'sendGroupEmail')
+
+/** Emails a group (same audiences as announcements) as a plain email from the admin; see functions/src/send-group-email.ts. */
+export async function sendGroupEmail(input: GroupEmailInput) {
+  return (await sendGroupEmailCallable(input)).data
 }
 
 export async function deleteAnnouncement(announcementId: string) {
