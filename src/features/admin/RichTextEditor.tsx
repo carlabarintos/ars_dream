@@ -8,7 +8,7 @@ import {
   RemoveFormattingIcon,
   UnderlineIcon,
 } from 'lucide-react'
-import { useRef, useState, type ChangeEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
@@ -38,6 +38,12 @@ export function RichTextEditor({
   const frameRef = useRef<HTMLDivElement>(null)
   // The clicked image, shown with a resize handle and size buttons. `version` re-renders after a resize.
   const [selectedImage, setSelectedImage] = useState<{ img: HTMLImageElement; version: number } | null>(null)
+
+  // Set once, not via dangerouslySetInnerHTML: React re-applies that on every re-render, wiping what was typed.
+  useEffect(() => {
+    if (editorRef.current && initialHtml) editorRef.current.innerHTML = initialHtml
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only on mount
+  }, [])
 
   function emitChange() {
     if (editorRef.current) onChange(editorRef.current.innerHTML)
@@ -228,7 +234,6 @@ export function RichTextEditor({
           aria-multiline="true"
           contentEditable
           suppressContentEditableWarning
-          dangerouslySetInnerHTML={initialHtml ? { __html: initialHtml } : undefined}
           className="min-h-48 px-3 py-2 text-sm outline-none [&_a]:text-primary [&_img]:my-1 [&_img]:inline-block [&_a]:underline [&_ol]:list-decimal [&_ol]:pl-6 [&_ul]:list-disc [&_ul]:pl-6"
           onInput={(event) => onChange(event.currentTarget.innerHTML)}
           onPaste={(event) => takeImageFiles(event, event.clipboardData)}
