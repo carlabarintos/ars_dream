@@ -18,17 +18,34 @@ function paidBalanceCredit(registration: Registration): InvoiceLineItem[] {
 }
 
 /**
+ * Adds the booking's credit (Set Credit) if the invoice doesn't have it yet, and keeps "Deposit paid" at the amount
+ * actually approved, which Edit Deposit can correct. Credit lines are isDeposit so they count as already paid.
+ */
+function withBookingCredits(items: InvoiceLineItem[], registration: Registration): InvoiceLineItem[] {
+  const { credit, depositPaidAmount } = registration
+  const synced = items.map((item) =>
+    item.isDeposit && item.label === 'Deposit paid' && depositPaidAmount != null ? { ...item, amount: -depositPaidAmount } : item,
+  )
+  return credit && !synced.some((item) => item.isDeposit && item.label === credit.label)
+    ? [...synced, { label: credit.label, amount: -credit.amount, isDeposit: true }]
+    : synced
+}
+
+/**
  * Package + selected add-ons, then what's already been paid as credits — the admin edits from there.
  * Credits from an existing invoice are kept as-is, since the deposit actually paid may predate a package change.
  */
 function buildDefaultItems(registration: Registration, marathon: Marathon | null): InvoiceLineItem[] {
   const deposit = getDepositDue(registration, marathon)
   const existingCredits = (registration.finalInvoice?.items ?? []).filter((item) => item.isDeposit)
-  return [
-    ...getPackageInvoiceLines(registration),
-    ...(existingCredits.length > 0 ? existingCredits : [{ label: 'Deposit paid', amount: -deposit, isDeposit: true }]),
-    ...paidBalanceCredit(registration),
-  ]
+  return withBookingCredits(
+    [
+      ...getPackageInvoiceLines(registration),
+      ...(existingCredits.length > 0 ? existingCredits : [{ label: 'Deposit paid', amount: -deposit, isDeposit: true }]),
+      ...paidBalanceCredit(registration),
+    ],
+    registration,
+  )
 }
 
 export function FinalInvoiceDialog({
@@ -43,7 +60,10 @@ export function FinalInvoiceDialog({
   const [items, setItems] = useState<InvoiceLineItem[]>(
     () =>
       registration.finalInvoice
-        ? [...withCurrentPackageLines(registration.finalInvoice.items, registration), ...paidBalanceCredit(registration)]
+        ? withBookingCredits(
+            [...withCurrentPackageLines(registration.finalInvoice.items, registration), ...paidBalanceCredit(registration)],
+            registration,
+          )
         : buildDefaultItems(registration, marathon),
   )
   const [dueDate, setDueDate] = useState(() => {

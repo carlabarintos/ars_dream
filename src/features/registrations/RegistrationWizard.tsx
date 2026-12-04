@@ -160,6 +160,9 @@ export function RegistrationWizard({
     step === 'terms'
       ? chosenDeposit
       : Math.min(marathon?.packages?.find((p) => p.id === registration.packageId)?.depositAmount ?? 0, total)
+  // An admin-set credit comes off the deposit first, then the balance (same as buildInvoiceEmail).
+  const credit = Math.min(registration.credit?.amount ?? 0, total)
+  const depositDue = deposit > 0 ? Math.max(deposit - credit, 0) : 0
   const money = (amount: number) => `${registration.packagePriceCurrency} ${amount.toLocaleString()}`
   const formatDue = (date: Date) =>
     date.toLocaleDateString('en-US', {
@@ -737,10 +740,16 @@ export function RegistrationWizard({
                   <span className="text-muted-foreground">Total</span>
                   <span className="font-semibold">{money(total)}</span>
                 </div>
+                {credit > 0 && (
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">{registration.credit!.label}</span>
+                    <span className="font-semibold">−{money(credit)}</span>
+                  </div>
+                )}
                 {deposit > 0 && (
                   <div className="flex justify-between">
                     <span>Deposit{dueDate(depositDeadline)}</span>
-                    <span className="font-semibold">{money(deposit)}</span>
+                    <span className="font-semibold">{money(depositDue)}</span>
                   </div>
                 )}
                 <div className="flex justify-between">
@@ -748,7 +757,7 @@ export function RegistrationWizard({
                     {deposit > 0 ? 'Remaining balance' : 'Amount due'}
                     {dueDate(marathon?.balanceDeadline?.toDate())}
                   </span>
-                  <span className="font-semibold">{money(total - deposit)}</span>
+                  <span className="font-semibold">{money(total - credit - depositDue)}</span>
                 </div>
               </div>
             )}

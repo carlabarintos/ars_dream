@@ -13,12 +13,15 @@ import {
   recordPaymentByAdmin,
   restoreRegistration,
   sendReminder,
+  setBookingCredit,
   termsOwedBeforePayment,
+  updateApprovedDeposit,
 } from '@/features/registrations/api'
 import {
   getPendingActionReminder,
   getPendingActionStep,
   type PendingActionStep,
+  getDepositDue,
   getRunnerCount,
   getCompanions,
   isOnSharedPackage,
@@ -203,6 +206,66 @@ export function useBookingActions(
     }
   }
 
+  async function handleSetCredit(registration: Registration) {
+    const name = formatUserName(getProfile(registration))
+    const currency = registration.packagePriceCurrency || 'USD'
+    const input = prompt(
+      `${name}'s credit in ${currency} (comes off the deposit first, then the final invoice). Leave empty to remove it:`,
+      registration.credit?.amount.toString() ?? '',
+    )
+    if (input === null) return
+    const amount = Number(input.trim())
+    if (input.trim() !== '' && !(amount > 0)) return toast.error('Enter an amount above 0.')
+    let credit: Registration['credit'] | null = null
+    if (input.trim() !== '') {
+      const label = prompt('Label shown on the invoices:', registration.credit?.label ?? 'Credit')?.trim()
+      if (!label) return
+      const reason = prompt('Reason for this credit (required, kept in the booking history):', registration.credit?.reason ?? '')?.trim()
+      if (!reason) return toast.error('A reason is required.')
+      credit = { label, amount, reason }
+    }
+    setDecidingKey(`${registration.id}-credit`)
+    try {
+      await setBookingCredit(registration.id, credit)
+      toast.success(
+        credit
+          ? registration.depositPaidAt
+            ? 'Credit saved. It will be on the final invoice.'
+            : 'Credit saved.'
+          : 'Credit removed.',
+      )
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Something went wrong')
+    } finally {
+      setDecidingKey(null)
+    }
+  }
+
+  // Corrects the approved deposit's amount, optionally adding slips (a top-up or a re-sent proof).
+  async function handleEditDeposit(registration: Registration, files: File[] = []) {
+    const current = getDepositDue(registration, getMarathon(registration))
+    const input = prompt(
+      `Total deposit received from ${formatUserName(getProfile(registration))}, in ${registration.packagePriceCurrency}:`,
+      current.toString(),
+    )
+    if (input === null) return
+    const amount = Number(input.trim())
+    if (input.trim() === '' || !(amount >= 0)) {
+      toast.error('Enter the amount received.')
+      return
+    }
+    if (amount === current && files.length === 0) return
+    setDecidingKey(`${registration.id}-deposit`)
+    try {
+      await updateApprovedDeposit(registration, amount, files)
+      toast.success(registration.finalInvoice ? 'Deposit updated. Edit the final invoice to bill the change.' : 'Deposit updated.')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Something went wrong')
+    } finally {
+      setDecidingKey(null)
+    }
+  }
+
   async function handleRemind(registration: Registration, only?: PendingActionStep) {
     const marathon = getMarathon(registration)
     const step = only ?? getPendingActionStep(registration, marathon, { deferTerms: true })
@@ -295,6 +358,37 @@ export function useBookingActions(
           >
             {registration.finalInvoice ? 'Upload Balance Slip' : 'Upload Deposit Slip'}
           </FileUploadButton>
+        )}
+        {!['rejected', 'cancelled'].includes(registration.status) && (
+          <Button
+            variant="outline"
+            loading={decidingKey === `${registration.id}-credit`}
+            title={registration.credit?.reason}
+            onClick={() => handleSetCredit(registration)}
+          >
+            {registration.credit
+              ? `Credit: ${registration.packagePriceCurrency} ${registration.credit.amount.toLocaleString()}`
+              : 'Set Credit'}
+          </Button>
+        )}
+        {registration.depositPaidAt && !['rejected', 'cancelled'].includes(registration.status) && (
+          <>
+            <Button
+              variant="outline"
+              loading={decidingKey === `${registration.id}-deposit`}
+              onClick={() => handleEditDeposit(registration)}
+            >
+              Edit Deposit
+            </Button>
+            <FileUploadButton
+              variant="outline"
+              accept="image/*,application/pdf"
+              multiple
+              onFiles={(files) => handleEditDeposit(registration, files)}
+            >
+              Add Deposit Slip
+            </FileUploadButton>
+          </>
         )}
         {registration.status === 'payment_submitted' && (
           <Button variant="outline" onClick={() => setPaymentsRegistrationId(registration.id)}>

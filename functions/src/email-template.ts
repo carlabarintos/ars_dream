@@ -505,12 +505,19 @@ export function packageDepositLabel(pkg: { depositAmount?: number; runnerCount?:
 
 /** What a booking's first payment comes to, or came to: the amount approved once there is one, since the package may have changed since. No deposit split means the full amount. */
 export function bookingDeposit(
-  registration: Parameters<typeof packageLineItems>[0] & { depositPaidAmount?: number },
+  registration: Parameters<typeof packageLineItems>[0] & { depositPaidAmount?: number; credit?: BookingCredit },
   pkg: { depositAmount?: number } | undefined,
 ) {
   if (registration.depositPaidAmount != null) return registration.depositPaidAmount
   const total = packageLineItems(registration).reduce((sum, item) => sum + item.amount, 0)
-  return Math.min(pkg?.depositAmount || total, total)
+  return Math.max(Math.min(pkg?.depositAmount || total, total) - (registration.credit?.amount ?? 0), 0)
+}
+
+/** Money a runner already has with us (e.g. carried over from another tour), set by an admin: it comes off the deposit first, and the final invoice credits it in full. */
+export interface BookingCredit {
+  label: string
+  amount: number
+  reason?: string
 }
 
 export function packageLineItems(registration: {
@@ -555,7 +562,7 @@ export interface InvoiceEmailInput extends ServiceDocumentContext {
   /** The package's current deposit amount; absent/0 means the full amount is due by the balance deadline. */
   depositAmount?: number
   /** Price/add-on snapshot from the registration, so the email shows what the registrant actually picked. */
-  registration: Parameters<typeof packageLineItems>[0] & { packagePriceCurrency: string }
+  registration: Parameters<typeof packageLineItems>[0] & { packagePriceCurrency: string; credit?: BookingCredit }
   issuedAt: Date
 }
 
@@ -574,6 +581,9 @@ export function buildInvoiceEmail({
   const items = packageLineItems(registration)
   const total = items.reduce((sum, item) => sum + item.amount, 0)
   const deposit = Math.min(depositAmount ?? 0, total)
+  const credit = Math.min(registration.credit?.amount ?? 0, total)
+  const due = Math.max((deposit > 0 ? deposit : total) - credit, 0)
+  const balance = total - credit - due
   const dueDate = deposit > 0 ? marathon?.depositDeadline : marathon?.balanceDeadline
   const runnerName = runnerNameOf(recipient)
   const body =
@@ -593,10 +603,11 @@ export function buildInvoiceEmail({
     inclusions: toBulletLines(inclusions),
     summary: [
       { label: 'TOTAL', value: money(total) },
-      { label: deposit > 0 ? 'DEPOSIT AMOUNT DUE' : 'AMOUNT DUE', value: money(deposit > 0 ? deposit : total) },
+      ...(credit > 0 ? [{ label: `LESS ${registration.credit!.label.toUpperCase()}`, value: money(credit) }] : []),
+      { label: deposit > 0 ? 'DEPOSIT AMOUNT DUE' : 'AMOUNT DUE', value: money(due) },
       ...(dueDate ? [{ label: 'PAYMENT DUE DATE', value: formatDate(dueDate) }] : []),
-      ...(deposit > 0 && deposit < total && marathon?.balanceDeadline
-        ? [{ label: `BALANCE ${money(total - deposit)} DUE DATE`, value: formatDate(marathon.balanceDeadline) }]
+      ...(deposit > 0 && balance > 0 && marathon?.balanceDeadline
+        ? [{ label: `BALANCE ${money(balance)} DUE DATE`, value: formatDate(marathon.balanceDeadline) }]
         : []),
     ],
     notes: INVOICE_NOTES,

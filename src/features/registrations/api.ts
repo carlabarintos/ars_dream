@@ -399,6 +399,28 @@ export async function recordPaymentByAdmin(registration: Registration, files: Fi
   await confirmPayment(registration.id)
 }
 
+/** Admin-only (plain update): set or clear (`null`) the runner's credit. Before the deposit is approved, onRegistrationStatusChange re-sends the invoice with it. */
+export async function setBookingCredit(registrationId: string, credit: Registration['credit'] | null) {
+  await updateDoc(doc(db, 'registrations', registrationId), {
+    credit: credit ?? deleteField(),
+    updatedAt: serverTimestamp(),
+  })
+}
+
+/**
+ * Admin-only (plain update): correct an approved deposit's amount and/or add slips to it (e.g. a top-up or a re-sent proof).
+ * Slips are added, never replaced, so the original proof stays on record. The final invoice picks up the new amount the
+ * next time it's edited.
+ */
+export async function updateApprovedDeposit(registration: Registration, amount: number, files: File[]) {
+  const urls = files.length > 0 ? await uploadProofs(registration.id, files, 'deposit-') : []
+  await updateDoc(doc(db, 'registrations', registration.id), {
+    depositPaidAmount: amount,
+    ...(urls.length > 0 ? { depositProofUrls: arrayUnion(...urls) } : {}),
+    updatedAt: serverTimestamp(),
+  })
+}
+
 /** The write that moves a booking to another package. An unpaid final invoice is amended and re-issued to match; a confirmed booking's paid invoice is left alone (bill the difference via an Additional Invoice). */
 function packageChangeFields(
   registration: Registration,

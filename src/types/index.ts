@@ -340,6 +340,8 @@ export interface Registration {
   depositPaidAt?: Timestamp
   /** The deposit approved, set by confirmPayment and credited on later invoices. Absent on deposits approved before this field existed. */
   depositPaidAmount?: number
+  /** Money the runner already has with us (e.g. from another tour), set by an admin (Set Credit). Comes off the deposit due first; the final invoice credits it in full. */
+  credit?: { label: string; amount: number; /** Why they have it, e.g. "Refund from cancelled Berlin 2025 booking" — logged to the booking's history. */ reason: string }
   /** The booking whose approved payment also covered this deposit, when one runner paid for both (applySharedDeposit). */
   depositCoveredBy?: string
   /** This approved deposit also pays for runners who haven't accepted their T&C yet, so accepting settles theirs automatically. */

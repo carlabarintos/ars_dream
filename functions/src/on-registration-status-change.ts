@@ -137,7 +137,25 @@ export const onRegistrationStatusChange = onDocumentUpdated(
       await event.data!.after.ref.update({ previousRounds: FieldValue.arrayUnion(endedRound(before)) })
     }
 
-    if (before.status === after.status && !finalInvoiceReissued && !packageChanged) return
+    // An admin setting/removing a credit (Set Credit) or correcting an approved deposit's amount (Edit Deposit).
+    const creditChanged =
+      before.status === after.status && JSON.stringify(before.credit ?? null) !== JSON.stringify(after.credit ?? null)
+    const depositEdited =
+      before.status === after.status &&
+      before.depositPaidAmount != null &&
+      before.depositPaidAmount !== after.depositPaidAmount
+    if (depositEdited && !packageChanged) {
+      const marathonTitle: string | undefined = (await db.collection('marathons').doc(after.marathonId).get()).data()?.title
+      await logBookingEvent(
+        event.params.registrationId,
+        after,
+        `Deposit received updated by ARS Dream: ${after.packagePriceCurrency} ${before.depositPaidAmount.toLocaleString()} → ${after.packagePriceCurrency} ${(after.depositPaidAmount ?? 0).toLocaleString()}`,
+        marathonTitle,
+      )
+      if (!creditChanged) return
+    }
+
+    if (before.status === after.status && !finalInvoiceReissued && !packageChanged && !creditChanged) return
 
     // Another runner already paid this deposit: settle it now, so no invoice asks for it. deposit_paid brings its receipt.
     if (before.status === 'accepted' && after.status === 'terms_accepted' && (after.partOf || after.companions?.length)) {
@@ -147,7 +165,7 @@ export const onRegistrationStatusChange = onDocumentUpdated(
 
     // Before the deposit is approved the invoice is derived from the package, so a package change amends it — resend it.
     const depositInvoiceAmended =
-      packageChanged && ['terms_accepted', 'payment_rejected'].includes(after.status) && after.finalInvoice == null
+      (packageChanged || creditChanged) && ['terms_accepted', 'payment_rejected'].includes(after.status) && after.finalInvoice == null
 
     const marathonDoc = await db.collection('marathons').doc(after.marathonId).get()
     // A held seat (deposit approved) moving to a package with a different runner count, e.g. Solo → Runner + Runner: the
@@ -191,7 +209,19 @@ export const onRegistrationStatusChange = onDocumentUpdated(
         return
       }
     }
-    if (!packageChanged || finalInvoiceReissued) {
+    if (creditChanged && !packageChanged) {
+      await logBookingEvent(
+        event.params.registrationId,
+        after,
+        (after.credit
+          ? `Credit set by ARS Dream: ${after.credit.label} ${after.packagePriceCurrency} ${after.credit.amount.toLocaleString()}` +
+            (after.credit.reason ? ` (reason: ${after.credit.reason})` : '')
+          : 'Credit removed by ARS Dream') + (depositInvoiceAmended ? ' — amended invoice sent' : ''),
+        marathonDoc.data()?.title,
+      )
+      if (!depositInvoiceAmended) return
+    }
+    if ((!packageChanged && !creditChanged) || finalInvoiceReissued) {
       await logBookingEvent(
         event.params.registrationId,
         after,
@@ -276,6 +306,7 @@ export const onRegistrationStatusChange = onDocumentUpdated(
           packagePriceAmount: after.packagePriceAmount,
           packagePriceCurrency: after.packagePriceCurrency,
           selectedAddOns: after.selectedAddOns,
+          credit: after.credit,
         },
         issuedAt: after.termsAcceptedAt?.toDate() ?? new Date(),
       })
