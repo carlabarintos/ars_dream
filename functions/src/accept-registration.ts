@@ -100,7 +100,7 @@ export const acceptRegistration = onCall<AcceptRegistrationInput>(
           .where('status', 'in', PIPELINE_STATUSES),
       )
       // Seats, not bookings. A package counts what its bookings hold once any has paid, else what the lead's package
-      // needs ("Runner + Runner" is 2), so offers can't take a runner's seat. An open offer with no package yet counts as 1.
+      // needs ("Runner + Runner" is 2), so offers can't take a runner's seat. An open offer of several packages counts as 1.
       const packages = new Map<string, { held: number; needed: number }>()
       for (const doc of pipelineSnap.docs) {
         const data = doc.data()
@@ -108,7 +108,9 @@ export const acceptRegistration = onCall<AcceptRegistrationInput>(
         const key: string = data.partOf?.registrationId ?? doc.id
         const entry = packages.get(key) ?? { held: 0, needed: 0 }
         entry.held += (data.seatCount as number | undefined) ?? 0
-        if (!data.partOf) entry.needed = packageSeats(marathonSnap.data(), data.packageId)
+        // An open offer of one package counts that package, since its runners are linked already (asLinked).
+        const offered = data.packageId || (data.offeredPackageIds?.length === 1 ? data.offeredPackageIds[0] : '')
+        if (!data.partOf) entry.needed = packageSeats(marathonSnap.data(), offered)
         packages.set(key, entry)
       }
       const pipelineCount = [...packages.values()].reduce((sum, { held, needed }) => sum + (held || needed), 0)

@@ -37,6 +37,7 @@ import { getBookingDocuments, downloadBookingDocument } from './booking-document
 import {
   getFinalInvoiceBalance,
   getOfferedPackages,
+  describePartOf,
   getNextQuestionnaire,
   getNextRunner,
   getPendingActionStep,
@@ -189,7 +190,11 @@ export function RegistrationWizard({
         chosenAddOns,
         companionInfo.slice(0, companionsNeeded).map((c) => ({ name: c.name.trim(), email: c.email.trim() })),
       )
-      toast.success('Thanks! Next: submit your proof of payment.')
+      toast.success(
+        registration.partOf?.awaitingLead
+          ? `Thanks! Your invoice follows once ${registration.partOf.leadName} accepts too.`
+          : 'Thanks! Next: submit your proof of payment.',
+      )
       onClose()
     } catch (error) {
       toast.error(getFriendlyErrorMessage(error, 'terms'))
@@ -324,7 +329,9 @@ export function RegistrationWizard({
                 ? `You're Runner ${registration.partOf.runner} on ${registration.partOf.leadName}'s ${registration.partOf.packageName} package. Accept the terms & conditions before your final payment.`
                 : `${registration.transferredFrom ? formatTransferParty(registration.transferredFrom) : 'Another registrant'}'s slot has been transferred to you, together with the payments made so far.`
               : step === 'terms'
-              ? "You've received an offer! Choose your package, then review and accept the terms & conditions."
+              ? registration.partOf
+                ? `${describePartOf(registration.partOf)}. Choose any add-ons, then review and accept the terms & conditions.`
+                : "You've received an offer! Choose your package, then review and accept the terms & conditions."
               : step === 'payment'
                 ? 'Your invoice is below. Send payment using the instructions, then upload your proof of payment.'
                 : isFinal

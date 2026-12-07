@@ -146,8 +146,10 @@ service cloud.firestore {
                 'status', 'termsAcceptedAt', 'updatedAt', 'packageId', 'packageName',
                 'packagePriceAmount', 'packagePriceCurrency', 'selectedAddOns', 'companions',
               ])) ||
+          // A runner 2+ who accepted before the lead has no invoice to pay until the lead accepts too.
           (resource.data.status in ['terms_accepted', 'payment_rejected'] &&
             request.resource.data.status == 'payment_submitted' &&
+            resource.data.get('partOf', {}).get('awaitingLead', false) != true &&
             request.resource.data.diff(resource.data).affectedKeys()
               .hasOnly(['status', 'proofOfPaymentUrls', 'proofSubmittedAt', 'paymentReference', 'updatedAt'])) ||
           // Balance proof against the final invoice, accepting its T&C in the same write.

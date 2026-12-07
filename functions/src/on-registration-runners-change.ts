@@ -38,6 +38,9 @@ function mirroredFields(registration: Doc) {
     registration.packageId,
     registration.packageName,
     companions.map((c) => c.email),
+    // An open offer of one package links the admin's suggested runners before the lead accepts (asLinked).
+    ((registration.suggestedCompanions ?? []) as { email?: string }[]).map((c) => c.email),
+    registration.offeredPackageIds,
     // An admin saving runner details links them even if nothing changed, e.g. a runner entered before linking existed.
     registration.companionsSavedByAdminAt,
   ])
@@ -49,6 +52,7 @@ const marathonTitle = async (marathonId: string): Promise<string | undefined> =>
 const findPackage = (marathon: Doc | undefined, packageId: string) =>
   ((marathon?.packages ?? []) as {
     id: string
+    name: string
     priceAmount: number
     priceCurrency: string
     runnerCount?: number
@@ -57,6 +61,21 @@ const findPackage = (marathon: Doc | undefined, packageId: string) =>
   }[]).find(
     (p) => p.id === packageId,
   )
+
+/**
+ * The lead booking as far as linking goes. An open offer of a single package links the runners the admin named for it
+ * (suggestedCompanions) straight away, so they get their own offer while the lead's is still open.
+ */
+function asLinked(registration: Doc, marathon: Doc | undefined): Doc {
+  const offered = (registration.offeredPackageIds ?? []) as string[]
+  if (registration.status !== 'accepted' || registration.packageId || offered.length !== 1) return registration
+  return {
+    ...registration,
+    packageId: offered[0],
+    packageName: findPackage(marathon, offered[0])?.name ?? '',
+    companions: registration.suggestedCompanions ?? [],
+  }
+}
 
 const ownRegistrationRef = (userId: string, booking: Doc) =>
   db.collection('registrations').doc(`${userId}_${booking.marathonId}_${booking.cycle}`)
@@ -85,9 +104,9 @@ const addStaffNote = (registrationId: string, text: string) =>
   })
 
 /**
- * Gives a runner their own booking on the package at their share of the price. There's no offer to accept: it goes
- * straight to terms_accepted, which sends their deposit invoice, and `transferTermsAcceptedAt: null` asks for their own
- * T&C before the balance. It then runs the normal pipeline (deposit, passport, final invoice). It sits at their usual
+ * Gives a runner their own booking on the package at their share of the price, as an offer they accept themselves (the
+ * wizard's terms step, picking their add-ons), which sends their deposit invoice. While the lead's own offer is still
+ * open it waits for them (`partOf.awaitingLead`, see openRunnerOffer). It then runs the normal pipeline. It sits at their usual
  * registration id, so a waitlist place or open offer they already hold becomes it, keeping createdAt for releaseRunner.
  * One already under way keeps its
  * status, deposit and seat and just moves onto this package at their share, keeping `previousPackage` so it can move
@@ -158,7 +177,14 @@ export async function attachRunner(userId: string, booking: Doc, marathon: Doc |
     status: 'accepted',
     offeredPackageIds: [booking.packageId],
     offeredAt: now,
-    partOf: { registrationId, runner, leadName, packageName, hadOwnPlace: !!isActive },
+    partOf: {
+      registrationId,
+      runner,
+      leadName,
+      packageName,
+      hadOwnPlace: !!isActive,
+      ...(booking.status === 'accepted' ? { awaitingLead: true } : {}),
+    },
     updatedAt: now,
   }
   if (isActive) {
@@ -185,8 +211,6 @@ export async function attachRunner(userId: string, booking: Doc, marathon: Doc |
     `${isActive ? `${replaced} to ${packageName}: you're` : "You're"} now Runner ${runner} on ${leadName}'s booking`,
     marathon?.title,
   )
-  // Its own write, after the one above, so onRegistrationStatusChange sees accepted → terms_accepted and sends the invoice.
-  await ref.update({ status: 'terms_accepted', termsAcceptedAt: now, transferTermsAcceptedAt: null, updatedAt: now })
   return isActive ? 'replaced' : 'attached'
 }
 
@@ -255,6 +279,9 @@ async function releaseRunner(userId: string, booking: Doc) {
  */
 async function cancelRunner(userId: string, booking: Doc) {
   const ref = ownRegistrationRef(userId, booking)
+  // Still only an offer, or accepted with the invoice held, so nothing was paid: back to their own place in line.
+  const current = (await ref.get()).data()
+  if (current?.status === 'accepted' || current?.partOf?.awaitingLead) return releaseRunner(userId, booking)
   // Transaction so a deposit being approved at the same moment can't leave its seat counted.
   const own = await db.runTransaction(async (transaction) => {
     const current = (await transaction.get(ref)).data()
@@ -323,6 +350,39 @@ async function splitLeadBooking(registrationId: string, registration: Doc, marat
   await db.collection('registrations').doc(registrationId).update({ packagePriceAmount: runnerShare(pkg), updatedAt: new Date() })
 }
 
+/**
+ * The lead accepted their offer. A runner who accepted first gets their held invoice now (onRegistrationStatusChange),
+ * with the deposit due from today; one who hasn't is told they can accept, with a full acceptance window from now.
+ */
+async function openRunnerOffer(userId: string, booking: Doc, title: string | undefined) {
+  const ref = ownRegistrationRef(userId, booking)
+  const own = (await ref.get()).data()
+  if (!own?.partOf?.awaitingLead || own.partOf.registrationId !== booking.registrationId) return
+  if (!['accepted', 'terms_accepted'].includes(own.status)) return
+  const { awaitingLead: _, ...partOf } = own.partOf
+  const now = new Date()
+  if (own.status === 'terms_accepted') {
+    await ref.update({ partOf, termsAcceptedAt: now, updatedAt: now })
+    await logBookingEvent(ref.id, own, `${booking.leadName} has accepted too — deposit invoice sent`, title)
+    return
+  }
+  await ref.update({ partOf, offeredAt: now, updatedAt: now })
+  const heading = 'Your offer is ready to accept'
+  const text = `${booking.leadName} has accepted the ${booking.packageName} offer. Accept yours to receive your deposit invoice.`
+  await logBookingEvent(ref.id, own, text, title)
+  await notifyUser({
+    userId,
+    registrationId: ref.id,
+    pushTitle: heading,
+    pushBody: text,
+    emailSubject: title ? `${heading} — ${title}` : heading,
+    // renderEmailHtml doesn't escape, and the lead's name is theirs to set.
+    emailBody: escapeHtml(text),
+    ctaLabel: 'Accept My Offer',
+    ctaUrl: `${APP_URL}/my-registrations`,
+  })
+}
+
 function includedCopy(booking: Doc, title: string | undefined) {
   const tour = title ? `the ${title} tour` : 'a marathon tour'
   const included = (lead: string, packageName: string, tourName: string) =>
@@ -334,7 +394,10 @@ function includedCopy(booking: Doc, title: string | undefined) {
     text: included(booking.leadName, booking.packageName, tour),
     // renderEmailHtml doesn't escape, and the lead's name is theirs to set.
     html: included(escapeHtml(booking.leadName), escapeHtml(booking.packageName), escapeHtml(tour)),
-    ownStepsHtml: "Your own deposit invoice comes next, followed by your terms & conditions, passport upload and final invoice.",
+    ownStepsHtml:
+      booking.status === 'accepted'
+        ? `Accept your offer under My Bookings. Your deposit invoice follows once both you and ${escapeHtml(booking.leadName)} have accepted, then your passport upload and final invoice.`
+        : 'Accept your offer under My Bookings to receive your deposit invoice. Your passport upload and final invoice follow.',
   }
 }
 
@@ -398,9 +461,10 @@ export async function syncRunnerBookings(registrationId: string, registration: D
   ])
   const marathon = marathonDoc.data()
   const leadName = profileName(leadDoc.data(), 'The account holder')
+  const linked = asLinked(registration, marathon)
 
-  const contacts = companionContacts(registration, marathon)
-  if (contacts.length > 0) await splitLeadBooking(registrationId, registration, marathon)
+  const contacts = companionContacts(linked, marathon)
+  if (contacts.length > 0) await splitLeadBooking(registrationId, linked, marathon)
 
   const keptSlots = new Set<string>()
   const keptEmails = new Set<string>()
@@ -431,14 +495,15 @@ export async function syncRunnerBookings(registrationId: string, registration: D
       cycle: registration.cycle ?? 1,
       runner: contact.runner,
       leadName,
-      packageId: registration.packageId,
-      packageName: registration.packageName,
+      packageId: linked.packageId,
+      packageName: linked.packageName,
       status: registration.status,
       updatedAt,
     }
     await ref.set(booking)
     if (sameRunner) {
       if (userId && previous.runner !== contact.runner) await renumberRunner(userId, booking)
+      if (userId && registration.status !== 'accepted') await openRunnerOffer(userId, booking, marathon?.title)
       // An admin saving again is how a booking left alone earlier gets moved onto the package.
       if (byAdmin && userId && (await attachRunner(userId, booking, marathon, { byAdmin })) === 'merged') {
         await notifyMerged(userId, booking, marathon?.title)

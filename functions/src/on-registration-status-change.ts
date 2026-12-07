@@ -155,7 +155,9 @@ export const onRegistrationStatusChange = onDocumentUpdated(
       if (!creditChanged) return
     }
 
-    if (before.status === after.status && !finalInvoiceReissued && !packageChanged && !creditChanged) return
+    // A runner who accepted before the lead had their invoice held until the lead accepted too (openRunnerOffer logs it).
+    const heldInvoiceReleased = !!before.partOf?.awaitingLead && !after.partOf?.awaitingLead && after.status === 'terms_accepted'
+    if (before.status === after.status && !finalInvoiceReissued && !packageChanged && !creditChanged && !heldInvoiceReleased) return
 
     // Another runner already paid this deposit: settle it now, so no invoice asks for it. deposit_paid brings its receipt.
     if (before.status === 'accepted' && after.status === 'terms_accepted' && (after.partOf || after.companions?.length)) {
@@ -165,6 +167,7 @@ export const onRegistrationStatusChange = onDocumentUpdated(
 
     // Before the deposit is approved the invoice is derived from the package, so a package change amends it — resend it.
     const depositInvoiceAmended =
+      heldInvoiceReleased ||
       (packageChanged || creditChanged) && ['terms_accepted', 'payment_rejected'].includes(after.status) && after.finalInvoice == null
 
     const marathonDoc = await db.collection('marathons').doc(after.marathonId).get()
@@ -221,7 +224,7 @@ export const onRegistrationStatusChange = onDocumentUpdated(
       )
       if (!depositInvoiceAmended) return
     }
-    if ((!packageChanged && !creditChanged) || finalInvoiceReissued) {
+    if (!heldInvoiceReleased && ((!packageChanged && !creditChanged) || finalInvoiceReissued)) {
       await logBookingEvent(
         event.params.registrationId,
         after,
@@ -233,6 +236,8 @@ export const onRegistrationStatusChange = onDocumentUpdated(
       )
     }
 
+    // Waiting on the lead: nothing to send yet.
+    if (after.partOf?.awaitingLead) return
     const copy = depositInvoiceAmended ? INVOICE_COPY : NOTIFICATION_COPY[after.status as string]
     if (!copy) return
 

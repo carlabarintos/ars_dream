@@ -244,6 +244,8 @@ export interface RunnerPartOf {
   packageName: string
   /** Their waitlist place or open offer became this booking, so they go back to their place if taken off the package. */
   hadOwnPlace: boolean
+  /** Linked while the lead's offer is still open: if they accept first, their invoice is held until the lead accepts (see openRunnerOffer). */
+  awaitingLead?: boolean
   /** Set when a booking already under way moved onto the package (see attachRunner), when that happened. */
   joinedAt?: Timestamp
   /** That booking's own package, restored if they're taken off this one. */

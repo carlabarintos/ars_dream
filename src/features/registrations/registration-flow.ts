@@ -175,9 +175,15 @@ export function getRegistrationStatusMessage(registration: Registration, maratho
     case 'queued':
       return "You're on the waitlist. We'll notify you once a spot opens up and we have packages to offer you."
     case 'accepted':
+      if (registration.partOf?.awaitingLead) {
+        return `${describePartOf(registration.partOf)}. Accept your offer now; your invoice follows once ${registration.partOf.leadName} accepts theirs too.`
+      }
       if (registration.partOf) return `${describePartOf(registration.partOf)}. Accept your offer to receive your own invoice.`
       return "You've received an offer! Choose your package and accept it to receive your invoice."
     case 'terms_accepted':
+      if (registration.partOf?.awaitingLead) {
+        return `You've accepted your offer. Your invoice follows once ${registration.partOf.leadName} accepts theirs too.`
+      }
       return 'Your invoice is ready. Pay your deposit using the instructions provided, then upload your proof of payment.'
     case 'payment_submitted':
       return "Your payment is under review. We'll notify you once it's confirmed."
@@ -354,7 +360,7 @@ export function getPendingActionStep(
   const termsOwed = registration.transferTermsAcceptedAt === null && !['rejected', 'cancelled'].includes(registration.status)
   if (termsOwed && !deferTerms) return 'transfer_terms'
   if (registration.status === 'accepted') return 'terms'
-  if (registration.status === 'terms_accepted') return 'payment'
+  if (registration.status === 'terms_accepted') return registration.partOf?.awaitingLead ? null : 'payment'
   if (registration.status === 'payment_rejected' && !isOnFinalInvoice(registration)) return 'payment'
   // Passport bio page, then the questionnaire, come first once the deposit is approved — before the balance.
   if (isPastDeposit(registration) && !hasAllPassports(registration, marathon)) return 'passport'

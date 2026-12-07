@@ -415,7 +415,7 @@ export function useBookingActions(
               Remind T&C
             </Button>
           )}
-        {(EXTENDABLE_STATUSES as string[]).includes(registration.status) && !(registration.status === 'accepted' && registration.partOf) && (
+        {(EXTENDABLE_STATUSES as string[]).includes(registration.status) && !registration.partOf?.awaitingLead && (
           <Button variant="outline" onClick={() => setExtendRegistrationId(registration.id)}>
             Extend Due Date
           </Button>

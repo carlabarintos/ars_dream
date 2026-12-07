@@ -36,10 +36,17 @@ export const flagOverdueRegistrations = onSchedule(
     const marathonDocs = await Promise.all(marathonIds.map((id) => db.collection('marathons').doc(id).get()))
     const marathons = new Map(marathonDocs.map((doc) => [doc.id, doc.data()]))
     const now = Date.now()
+    // Once either runner accepts, neither offer lapses on its own: a runner who accepted first keeps the lead's open.
+    const heldOpen = new Set(
+      snap.docs.map((doc) => doc.data()).filter((r) => r.partOf?.awaitingLead && r.status === 'terms_accepted').map((r) => r.partOf.registrationId),
+    )
 
     const overdue = snap.docs.filter((doc) => {
       const registration = doc.data()
       if (registration.status !== 'accepted' && registration.overdueStatus === registration.status) return false
+      if (heldOpen.has(doc.id)) return false
+      // A runner's offer goes with the lead's while both are open, and stays open once the lead has accepted.
+      if (registration.partOf && (registration.status === 'accepted' || registration.partOf.awaitingLead)) return false
       const marathon = marathons.get(registration.marathonId)
       const deadline = getStepDueDate(registration, marathon, registration.status)?.getTime()
       return deadline && deadline < now
