@@ -38,6 +38,8 @@ export const CANCELLABLE_STATUSES = [
 
 interface CancelRegistrationInput {
   registrationId: string
+  /** Required when an admin cancels a booking whose deposit was approved (e.g. refunded); shown in its history. */
+  reason?: string
 }
 
 export const cancelRegistration = onCall<CancelRegistrationInput>(
@@ -48,6 +50,7 @@ export const cancelRegistration = onCall<CancelRegistrationInput>(
       throw new HttpsError('unauthenticated', 'You must be signed in.')
     }
     const { registrationId } = request.data
+    const reason = request.data.reason?.trim()
     let cancelledByAdmin = false
     let registration: FirebaseFirestore.DocumentData = {}
 
@@ -67,12 +70,17 @@ export const cancelRegistration = onCall<CancelRegistrationInput>(
       if (!CANCELLABLE_STATUSES.includes(registration.status)) {
         throw new HttpsError('failed-precondition', 'This registration can no longer be cancelled.')
       }
+      // 'confirmed' covers bookings fully paid before depositPaidAt existed.
+      if (cancelledByAdmin && (registration.depositPaidAt || registration.status === 'confirmed') && !reason) {
+        throw new HttpsError('invalid-argument', 'A reason is required to cancel a paid booking.')
+      }
 
       transaction.update(registrationRef, {
         status: 'cancelled',
         cancelledAt: new Date(),
         // Read by the booking history entry (booking-event.ts) to say who cancelled.
         cancelledBy: registration.userId === uid ? 'user' : 'admin',
+        cancelReason: (cancelledByAdmin && reason) || FieldValue.delete(),
         // What restoreRegistration puts back.
         statusBeforeCancel: registration.status,
         updatedAt: new Date(),
@@ -91,7 +99,11 @@ export const cancelRegistration = onCall<CancelRegistrationInput>(
         action: 'registration_cancelled',
         targetType: 'registration',
         targetId: registrationId,
-        metadata: { marathonId: registration.marathonId as string, userId: registration.userId as string },
+        metadata: {
+          marathonId: registration.marathonId as string,
+          userId: registration.userId as string,
+          ...(reason && { reason }),
+        },
       })
       if (registration.status === 'accepted') {
         const marathon = (await db.collection('marathons').doc(registration.marathonId).get()).data()

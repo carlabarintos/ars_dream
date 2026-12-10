@@ -332,6 +332,8 @@ export interface Registration {
   cancelledAt?: Timestamp | null
   /** Who cancelled, set by cancelRegistration alongside `cancelledAt`. Only meaningful while status is 'cancelled'. */
   cancelledBy?: 'user' | 'admin'
+  /** Admin's reason, required when cancelling after the deposit was approved (e.g. refunded). Shown in the booking history. */
+  cancelReason?: string
   /** The status it was cancelled from, put back by restoreRegistration. Absent on cancellations before this field existed. */
   statusBeforeCancel?: RegistrationStatus
   /** When an admin last restored it from 'cancelled' (restoreRegistration). */

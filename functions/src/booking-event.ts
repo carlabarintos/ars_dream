@@ -52,7 +52,8 @@ export function describeStatusEvent(registration: FirebaseFirestore.DocumentData
     case 'confirmed':
       return 'Balance approved'
     case 'cancelled':
-      return registration.cancelledBy === 'admin' ? 'Booking cancelled by ARS Dream' : 'Booking cancelled by registrant'
+      if (registration.cancelledBy !== 'admin') return 'Booking cancelled by registrant'
+      return `Booking cancelled by ARS Dream${registration.cancelReason ? `: ${registration.cancelReason}` : ''}`
     default:
       return `Status changed to ${registration.status}`
   }

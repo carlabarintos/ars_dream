@@ -27,6 +27,7 @@ import {
   isOnSharedPackage,
   sharedDepositMessage,
   hasChosenPackage,
+  canCancelRegistration,
   isOverdue,
 } from '@/features/registrations/registration-flow'
 import type { Marathon, Registration, UserProfile } from '@/types'
@@ -112,10 +113,18 @@ export function useBookingActions(
     const runners = registration.companions?.some((runner) => runner.email)
       ? " This also cancels the other runners on their package, even if they've already paid."
       : ''
-    if (!confirm(`Cancel ${name}'s registration? They'll be notified and their slot freed up.${runners}`)) return
+    let reason: string | undefined
+    const paid = registration.depositPaidAt || registration.status === 'confirmed'
+    if (paid) {
+      reason = prompt(
+        `Cancel ${name}'s booking? They've paid, so give a reason (e.g. refunded) — it's kept in the booking history and their slot is freed up.${runners}`,
+      )?.trim()
+      if (reason === undefined) return
+      if (!reason) return toast.error('A reason is required.')
+    } else if (!confirm(`Cancel ${name}'s registration? They'll be notified and their slot freed up.${runners}`)) return
     setDecidingKey(`${registration.id}-cancelled`)
     try {
-      await cancelRegistration(registration.id)
+      await cancelRegistration(registration.id, reason)
       toast.success('Registration cancelled.')
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Something went wrong')
@@ -439,7 +448,7 @@ export function useBookingActions(
         <Button variant="outline" onClick={() => setChatRegistrationId(registration.id)}>
           Chat
         </Button>
-        {isOverdue(registration) && (
+        {(isOverdue(registration) || ((registration.depositPaidAt || registration.status === 'confirmed') && canCancelRegistration(registration))) && (
           <Button
             variant="destructive"
             loading={decidingKey === `${registration.id}-cancelled`}

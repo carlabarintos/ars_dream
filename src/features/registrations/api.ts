@@ -664,13 +664,13 @@ export async function bulkWaitlist(rows: WaitlistImportRow[]) {
 // 'confirmed' registration must release its counted seat in
 // marathons.confirmedCount atomically with the status change (see
 // functions/src/cancel-registration.ts), same reasoning as the callables above.
-const cancelRegistrationCallable = httpsCallable<{ registrationId: string }, { status: string }>(
+const cancelRegistrationCallable = httpsCallable<{ registrationId: string; reason?: string }, { status: string }>(
   functions,
   'cancelRegistration',
 )
 
-export async function cancelRegistration(registrationId: string) {
-  await cancelRegistrationCallable({ registrationId })
+export async function cancelRegistration(registrationId: string, reason?: string) {
+  await cancelRegistrationCallable({ registrationId, reason })
 }
 
 const restoreRegistrationCallable = httpsCallable<
