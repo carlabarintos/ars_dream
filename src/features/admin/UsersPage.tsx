@@ -1,3 +1,5 @@
+import { useState } from 'react'
+
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -10,6 +12,7 @@ import { ROLE_BADGE_VARIANT, UserManagementDialog } from './UserManagementDialog
 
 export function UsersPage() {
   const { profiles, isLoading } = useAllUsers()
+  const [createdUid, setCreatedUid] = useState<string | null>(null)
   // Admins first, then by name
   const sortedProfiles = [...profiles].sort(
     (a, b) => Number(b.role === 'admin') - Number(a.role === 'admin') || formatUserName(a).localeCompare(formatUserName(b)),
@@ -29,7 +32,13 @@ export function UsersPage() {
           <h1 className="font-display text-3xl tracking-wide">Users</h1>
           <p className="text-muted-foreground mt-1">View accounts, edit personal info, reset passwords, and see booking history.</p>
         </div>
-        <CreateUserDialog existingEmails={profiles.flatMap((p) => p.email ?? [])} />
+        <CreateUserDialog
+          existingEmails={profiles.flatMap((p) => p.email ?? [])}
+          onCreated={(uid, email) => {
+            setCreatedUid(uid)
+            setQuery(email)
+          }}
+        />
       </div>
 
       <Input
@@ -63,7 +72,7 @@ export function UsersPage() {
                     <Badge variant={ROLE_BADGE_VARIANT[profile.role]}>{profile.role}</Badge>
                   </TableCell>
                   <TableCell className="text-right">
-                    <UserManagementDialog profile={profile} />
+                    <UserManagementDialog profile={profile} autoOpen={profile.uid === createdUid} />
                   </TableCell>
                 </TableRow>
               ))}

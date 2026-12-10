@@ -14,6 +14,7 @@ import {
   restoreRegistration,
   sendReminder,
   setBookingCredit,
+  submitTermsAndConditions,
   termsOwedBeforePayment,
   updateApprovedDeposit,
 } from '@/features/registrations/api'
@@ -180,6 +181,32 @@ export function useBookingActions(
     }
   }
 
+  // For registrants who can't use the app: the admin accepts the offer for them, which sends the deposit invoice as usual.
+  async function handleAcceptOfferForThem(registration: Registration) {
+    const name = formatUserName(getProfile(registration))
+    const all = getMarathon(registration)?.packages ?? []
+    const offered = all.filter((p) => (registration.offeredPackageIds ?? [registration.packageId]).includes(p.id))
+    const packages = offered.length ? offered : all
+    let selected = packages[0]
+    if (packages.length > 1) {
+      const choice = prompt(`Which package did ${name} choose?\n${packages.map((p) => p.name).join(' · ')}`, selected?.name)?.trim()
+      if (!choice) return
+      selected = packages.find((p) => p.name === choice)!
+      if (!selected) return toast.error(`No offered package named "${choice}".`)
+    }
+    if (!selected) return toast.error('This tour has no packages.')
+    if (!confirm(`Accept the offer for ${name} on "${selected.name}"? Only do this if they agreed to the Terms & Conditions outside the app. Add-ons can be set afterwards with Change Package.`)) return
+    setDecidingKey(`${registration.id}-accept-offer`)
+    try {
+      await submitTermsAndConditions(registration.id, selected, (selected.addOns ?? []).filter((addOn) => addOn.mandatory))
+      toast.success(`Offer accepted for ${name} — deposit invoice sent.`)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Something went wrong')
+    } finally {
+      setDecidingKey(null)
+    }
+  }
+
   async function handleSharedDeposit(registration: Registration) {
     if (!confirm('Mark every other runner on this package as deposit paid, using the payment already approved?')) return
     setDecidingKey(`${registration.id}-shared-deposit`)
@@ -308,6 +335,15 @@ export function useBookingActions(
               Reject
             </Button>
           </>
+        )}
+        {registration.status === 'accepted' && (
+          <Button
+            variant="outline"
+            loading={decidingKey === `${registration.id}-accept-offer`}
+            onClick={() => handleAcceptOfferForThem(registration)}
+          >
+            Accept Offer for Them
+          </Button>
         )}
         {['deposit_paid', 'final_invoiced', 'confirmed'].includes(registration.status) && (
           <Button onClick={() => setInvoiceRegistrationId(registration.id)}>

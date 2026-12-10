@@ -14,8 +14,14 @@ import {
 import { Input } from '@/components/ui/input'
 import { createUser } from '@/features/registrations/api'
 
-/** Creates an account from just an email; the person gets an invite to set their own password. */
-export function CreateUserDialog({ existingEmails }: { existingEmails: string[] }) {
+/** Creates an account from just an email; the person gets an invite to set their own password. `onCreated` opens it for the admin to fill in. */
+export function CreateUserDialog({
+  existingEmails,
+  onCreated,
+}: {
+  existingEmails: string[]
+  onCreated: (uid: string, email: string) => void
+}) {
   const [open, setOpen] = useState(false)
   const [email, setEmail] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -29,10 +35,11 @@ export function CreateUserDialog({ existingEmails }: { existingEmails: string[] 
     if (exists) return
     setIsSubmitting(true)
     try {
-      await createUser(email)
+      const { uid } = await createUser(email)
       toast.success(`Account created — invite sent to ${email}.`)
       setEmail('')
       setOpen(false)
+      onCreated(uid, normalized)
     } catch (error) {
       if ((error as { code?: string })?.code === 'functions/already-exists') {
         setServerDuplicate(normalized)
@@ -54,7 +61,8 @@ export function CreateUserDialog({ existingEmails }: { existingEmails: string[] 
           <DialogHeader>
             <DialogTitle>Create User</DialogTitle>
             <DialogDescription>
-              They'll get an email invite to set their password, then fill in their own details.
+              They'll get an email invite to set their password. Next you can fill in their details, waitlist them and
+              book them in yourself — e.g. for someone who isn't comfortable using the app.
             </DialogDescription>
           </DialogHeader>
           <Input

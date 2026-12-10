@@ -1,5 +1,5 @@
 import { ChevronRightIcon } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 
 import { Badge } from '@/components/ui/badge'
@@ -402,8 +402,13 @@ function ProfileTab({ profile, onSaved }: { profile: UserProfile; onSaved: () =>
   )
 }
 
-export function UserManagementDialog({ profile }: { profile: UserProfile }) {
-  const [open, setOpen] = useState(false)
+/** `autoOpen` opens it straight away (a just-created account), so the admin can fill in details, waitlist and book them in one go. */
+export function UserManagementDialog({ profile, autoOpen = false }: { profile: UserProfile; autoOpen?: boolean }) {
+  const [open, setOpen] = useState(autoOpen)
+  const [tab, setTab] = useState('profile')
+  useEffect(() => {
+    if (autoOpen) setOpen(true)
+  }, [autoOpen])
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -421,14 +426,15 @@ export function UserManagementDialog({ profile }: { profile: UserProfile }) {
           </DialogDescription>
         </DialogHeader>
 
-        <Tabs defaultValue="profile">
+        <Tabs value={tab} onValueChange={setTab}>
           <TabsList>
             <TabsTrigger value="profile">Profile</TabsTrigger>
             <TabsTrigger value="bookings">Bookings</TabsTrigger>
             <TabsTrigger value="waitlist">Waitlist</TabsTrigger>
           </TabsList>
           <TabsContent value="profile">
-            <ProfileTab profile={profile} onSaved={() => setOpen(false)} />
+            {/* First save of a new account's details moves on to waitlisting them instead of closing. */}
+            <ProfileTab profile={profile} onSaved={() => (profile.firstName ? setOpen(false) : setTab('waitlist'))} />
           </TabsContent>
           <TabsContent value="bookings">
             <BookingsTab profile={profile} />
