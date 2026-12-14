@@ -67,7 +67,7 @@ export function OfferChatDialog({
   // unrelated onSnapshot re-render of `registration`/`marathon`.
   useEffect(() => {
     if (!open || !registration || !marathon) return
-    const ids = (marathon.packages ?? []).map((p) => p.id)
+    const ids = (marathon.packages ?? []).filter((p) => !p.adminOnly).map((p) => p.id)
     setOfferedIds(ids)
     setRunners(toRunnerRows(registration.suggestedCompanions))
     setText(buildDefaultOfferMessage(marathon.title))

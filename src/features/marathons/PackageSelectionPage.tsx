@@ -114,6 +114,7 @@ export function PackageSelectionPage() {
   const eventDate = marathon.eventDate?.toDate()
   const statusPill = AVAILABILITY_PILL[getMarathonAvailability(marathon)]
   const sharedInclusions = toBulletLines(marathon.sharedInclusions)
+  const publicPackages = (marathon.packages ?? []).filter((p) => !p.adminOnly)
   const packageNotes = toBulletLines(marathon.packageNotes)
 
   return (
@@ -237,7 +238,7 @@ export function PackageSelectionPage() {
         </Button>
       )}
 
-      {(marathon.packages ?? []).length > 0 && (
+      {publicPackages.length > 0 && (
           <div className="flex flex-col gap-5">
             <div>
               <span className="text-primary text-xs font-semibold tracking-[0.2em] uppercase">Packages</span>
@@ -264,11 +265,11 @@ export function PackageSelectionPage() {
             <div
               className={cn(
                 'grid grid-cols-1 gap-5',
-                marathon.packages!.length === 2 && 'sm:grid-cols-2',
-                marathon.packages!.length >= 3 && 'sm:grid-cols-2 lg:grid-cols-3',
+                publicPackages.length === 2 && 'sm:grid-cols-2',
+                publicPackages.length >= 3 && 'sm:grid-cols-2 lg:grid-cols-3',
               )}
             >
-              {marathon.packages!.map((pkg) => {
+              {publicPackages.map((pkg) => {
                 const isCurrentPackage = myRegistration?.status !== 'cancelled' && myRegistration?.packageId === pkg.id
                 const hasPhotos = (pkg.photoUrls?.length ?? 0) > 0
 

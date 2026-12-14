@@ -61,6 +61,8 @@ export interface MarathonPackage {
   addOns?: MarathonPackageAddOn[]
   /** Runners booked under this package, e.g. 2 for "Runner + Runner" — each needs a passport and questionnaire, and each takes a seat. Absent means 1. */
   runnerCount?: number
+  /** Hidden from the public package list, for one-off deals an admin offers or switches a booking to, e.g. a "Shared Room" for two runners. Absent means public. */
+  adminOnly?: boolean
 }
 
 export type QuestionType = 'text' | 'bool' | 'int' | 'dropdown'

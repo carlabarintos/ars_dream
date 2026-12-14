@@ -70,6 +70,7 @@ interface PackageRow {
   priceCurrency: string
   depositAmount: string
   runnerCount: string
+  adminOnly: boolean
   description: string
   photos: PackagePhotoRow[]
   offer: PackageOfferRow | null
@@ -109,6 +110,7 @@ function toPackageRows(packages: MarathonPackage[] | undefined): PackageRow[] {
     priceCurrency: pkg.priceCurrency,
     depositAmount: pkg.depositAmount?.toString() ?? '',
     runnerCount: pkg.runnerCount?.toString() ?? '',
+    adminOnly: pkg.adminOnly ?? false,
     description: getPackageDescription(pkg),
     photos: (pkg.photoUrls ?? []).map((url) => ({ id: nextRowId++, url, file: null })),
     offer: pkg.offerImageUrl ? { url: pkg.offerImageUrl, file: null } : null,
@@ -266,6 +268,7 @@ export function MarathonFormDialog({
         priceCurrency: 'PHP',
         depositAmount: '',
         runnerCount: '',
+        adminOnly: false,
         description: '',
         photos: [],
         offer: null,
@@ -447,6 +450,7 @@ export function MarathonFormDialog({
         priceCurrency: row.priceCurrency.trim() || 'PHP',
         ...(Number(row.depositAmount) > 0 ? { depositAmount: Number(row.depositAmount) } : {}),
         ...(Number(row.runnerCount) > 1 ? { runnerCount: Math.floor(Number(row.runnerCount)) } : {}),
+        ...(row.adminOnly ? { adminOnly: true } : {}),
         description: row.description.trim(),
         photoUrls: photoUrlsByPackage[index],
         ...(offerUrlByPackage[index] ? { offerImageUrl: offerUrlByPackage[index]! } : {}),
@@ -808,6 +812,17 @@ export function MarathonFormDialog({
                     />
                   </div>
                 </div>
+
+                <label className="flex items-center gap-1.5 text-xs">
+                  <input
+                    type="checkbox"
+                    checked={pkg.adminOnly}
+                    onChange={(e) =>
+                      setPackageRows((rows) => rows.map((row) => (row.id === pkg.id ? { ...row, adminOnly: e.target.checked } : row)))
+                    }
+                  />
+                  Admin only — hidden from the public package list, for special cases (e.g. a "Shared Room" for 2 runners)
+                </label>
 
                 <Textarea
                   placeholder={'Details, one per line (each becomes a bullet)\nRoundtrip airfare\n4-star hotel'}

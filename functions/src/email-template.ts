@@ -492,9 +492,11 @@ interface ServiceDocumentContext {
 }
 
 /** Package + add-ons from the registration's snapshot, as invoice lines. */
-/** What one runner pays of a package's price: on a multi-runner package each runner has their own booking for their share. */
+/** What one runner pays of a package's price: on a multi-runner package each runner has their own booking for their share.
+ *  Rounded up to the centavo, so an uneven split (100,000 / 3 = 33,333.34 each) never collects less than the price. */
 export function runnerShare(pkg: { priceAmount: number; runnerCount?: number }) {
-  return Math.round((pkg.priceAmount / (pkg.runnerCount ?? 1)) * 100) / 100
+  // The small epsilon keeps float noise (e.g. 0.1 + 0.2) from rounding an already-exact share up.
+  return Math.ceil((pkg.priceAmount / (pkg.runnerCount ?? 1)) * 100 - 1e-6) / 100
 }
 
 /** "Deposit USD 1,000", or "Deposit USD 1,000 per runner" on a multi-runner package. */
