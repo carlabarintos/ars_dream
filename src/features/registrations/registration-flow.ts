@@ -215,9 +215,8 @@ export function getRegistrationStatusMessage(registration: Registration, maratho
   }
 }
 
-/** Whether the registrant has provided a valid answer. A 'bool' question is always answered — unchecked is a valid "No", not a missing answer. */
+/** Whether the registrant has provided a valid answer. A 'bool' is answered once Yes or No is picked. */
 export function isQuestionAnswered(question: MarathonQuestion, value: string | undefined) {
-  if (question.type === 'bool') return true
   if (question.type === 'int') return (value ?? '').trim() !== '' && !Number.isNaN(Number(value))
   return (value ?? '').trim() !== ''
 }
@@ -228,7 +227,7 @@ export const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
   radio: 'Multiple choice',
   checkboxes: 'Checkboxes',
   dropdown: 'Dropdown',
-  bool: 'Yes/No checkbox',
+  bool: 'Yes/No',
   int: 'Number',
   date: 'Date',
   section: 'Section',

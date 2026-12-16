@@ -16,9 +16,9 @@ import {
   PencilIcon,
   PlusIcon,
   SeparatorHorizontalIcon,
-  SquareCheckBigIcon,
   SquareCheckIcon,
   TextIcon,
+  ToggleLeftIcon,
   Trash2Icon,
   XIcon,
 } from 'lucide-react'
@@ -48,14 +48,15 @@ const TYPE_ICONS: Record<QuestionType, ComponentType<{ className?: string }>> = 
   radio: CircleDotIcon,
   checkboxes: SquareCheckIcon,
   dropdown: ChevronDownIcon,
-  bool: SquareCheckBigIcon,
+  bool: ToggleLeftIcon,
   int: HashIcon,
   date: CalendarIcon,
   section: SeparatorHorizontalIcon,
   info: HeadingIcon,
 }
 
-const CHECK_LABEL_PRESETS = ['Noted', 'I agree', 'I accept and understand']
+/** One-click options for an acknowledgement checkbox, e.g. under a block of terms. */
+const CHECKBOX_PRESETS = ['Noted', 'I agree', 'I accept and understand']
 
 export const newQuestion = (): MarathonQuestion => ({
   id: crypto.randomUUID(),
@@ -71,9 +72,8 @@ export function cleanQuestions(questions: MarathonQuestion[]): MarathonQuestion[
     .map((q) => ({ ...q, description: q.description && htmlToText(q.description) ? q.description : '' }))
     // An untitled section still breaks the page, and an untitled text block may be all description.
     .filter((q) => q.type === 'section' || q.label.trim() || (q.type === 'info' && q.description))
-    .map(({ options, description, labelHtml, checkLabel, ...q }) => ({
+    .map(({ options, description, labelHtml, ...q }) => ({
       ...q,
-      ...(q.type === 'bool' && checkLabel?.trim() ? { checkLabel: checkLabel.trim() } : {}),
       label: q.label.trim(),
       required: !isContentOnly(q.type) && q.required,
       ...(labelHtml && q.label.trim() ? { labelHtml } : {}),
@@ -249,9 +249,6 @@ export function QuestionCardsEditor({
                     {isChoiceQuestion(question.type) && (question.options ?? []).length > 0 && (
                       <span className="text-muted-foreground mt-1 block text-xs">{question.options!.join(' · ')}</span>
                     )}
-                    {question.type === 'bool' && question.checkLabel && (
-                      <span className="text-muted-foreground mt-1 block text-xs">☐ {question.checkLabel}</span>
-                    )}
                   </span>
                   <Badge variant="secondary">{QUESTION_TYPE_LABELS[question.type]}</Badge>
                 </button>
@@ -333,47 +330,39 @@ export function QuestionCardsEditor({
                         </Button>
                       </div>
                     ))}
-                    <Button
-                      type="button"
-                      variant="link"
-                      size="sm"
-                      className="self-start"
-                      onClick={() => update(question.id, { options: [...options, ''] })}
-                    >
-                      Add option
-                    </Button>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Button
+                        type="button"
+                        variant="link"
+                        size="sm"
+                        onClick={() => update(question.id, { options: [...options, ''] })}
+                      >
+                        Add option
+                      </Button>
+                      {question.type === 'checkboxes' &&
+                        CHECKBOX_PRESETS.map((preset) => (
+                          <Button
+                            key={preset}
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-8"
+                            disabled={options.includes(preset)}
+                            // Replaces the untouched "Option 1" a new question starts with.
+                            onClick={() =>
+                              update(question.id, {
+                                options: [...(options.length === 1 && options[0] === 'Option 1' ? [] : options), preset],
+                              })
+                            }
+                          >
+                            <PlusIcon className="size-3.5" />
+                            {preset}
+                          </Button>
+                        ))}
+                    </div>
                   </div>
                 ) : question.type === 'bool' ? (
-                  <div className="flex flex-col gap-1.5">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-muted-foreground text-xs">Tick box text</span>
-                      {CHECK_LABEL_PRESETS.map((preset) => (
-                        <Button
-                          key={preset}
-                          type="button"
-                          size="sm"
-                          variant={question.checkLabel === preset ? 'default' : 'outline'}
-                          className="h-8"
-                          onClick={() => update(question.id, { checkLabel: question.checkLabel === preset ? '' : preset })}
-                        >
-                          {preset}
-                        </Button>
-                      ))}
-                      <Input
-                        placeholder="Or type your own"
-                        aria-label="Custom tick box text"
-                        value={CHECK_LABEL_PRESETS.includes(question.checkLabel ?? '') ? '' : (question.checkLabel ?? '')}
-                        onChange={(e) => update(question.id, { checkLabel: e.target.value })}
-                        className="h-8 w-44"
-                      />
-                    </div>
-                    <p className="text-muted-foreground text-xs">
-                      {question.checkLabel?.trim()
-                        ? `The question shows above one tick box reading "${question.checkLabel.trim()}".`
-                        : 'No text picked: the question itself sits beside the tick box.'}{' '}
-                      Unticked counts as "No".
-                    </p>
-                  </div>
+                  <p className="text-muted-foreground text-xs">The runner picks Yes or No.</p>
                 ) : null}
 
                 <div className="flex flex-wrap items-center justify-end gap-1 border-t border-border pt-2">
@@ -408,7 +397,7 @@ export function QuestionCardsEditor({
                   >
                     <Trash2Icon className="size-4" />
                   </Button>
-                  {question.type !== 'bool' && !isContentOnly(question.type) && (
+                  {!isContentOnly(question.type) && (
                     <label className="ml-2 flex items-center gap-2 border-l border-border pl-3 text-sm">
                       Required
                       <input

@@ -15,9 +15,8 @@ interface QuestionAnswer {
   value: string
 }
 
-/** Mirrors isQuestionAnswered in src/features/registrations/registration-flow.ts — a 'bool' question is always answered. */
+/** Mirrors isQuestionAnswered in src/features/registrations/registration-flow.ts. */
 function isQuestionAnswered(question: MarathonQuestion, value: string | undefined) {
-  if (question.type === 'bool') return true
   if (question.type === 'int') return (value ?? '').trim() !== '' && !Number.isNaN(Number(value))
   return (value ?? '').trim() !== ''
 }

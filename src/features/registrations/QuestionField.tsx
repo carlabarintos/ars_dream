@@ -29,7 +29,7 @@ export function QuestionField(props: QuestionFieldProps) {
 }
 
 function QuestionFieldBody({ question, value, onChange, disabled }: QuestionFieldProps) {
-  const options = question.options ?? []
+  const options = question.type === 'bool' ? ['Yes', 'No'] : (question.options ?? [])
   const description = question.description && <RichText html={question.description} className="text-muted-foreground text-xs" />
   const label = question.labelHtml ? <RichText html={question.labelHtml} className="inline" /> : question.label
 
@@ -38,39 +38,6 @@ function QuestionFieldBody({ question, value, onChange, disabled }: QuestionFiel
       <div className="flex flex-col gap-1">
         {question.label && <h3 className="font-semibold">{label}</h3>}
         {description}
-      </div>
-    )
-  }
-
-  if (question.type === 'bool' && question.checkLabel) {
-    return (
-      <div className="flex flex-col gap-1.5">
-        <p className="text-sm leading-snug font-medium whitespace-pre-line">{label}</p>
-        {description}
-        <label className="flex items-center gap-2 pt-1 text-sm">
-          <Checkbox disabled={disabled} checked={value === 'Yes'} onCheckedChange={(v) => onChange(v === true ? 'Yes' : 'No')} />
-          {question.checkLabel}
-        </label>
-      </div>
-    )
-  }
-
-  if (question.type === 'bool') {
-    return (
-      <div className="flex items-start gap-2">
-        <Checkbox
-          id={question.id}
-          className="mt-0.5"
-          disabled={disabled}
-          checked={value === 'Yes'}
-          onCheckedChange={(v) => onChange(v === true ? 'Yes' : 'No')}
-        />
-        <div className="flex flex-col gap-1">
-          <Label htmlFor={question.id} className="block font-normal leading-snug whitespace-pre-line">
-            {label}
-          </Label>
-          {description}
-        </div>
       </div>
     )
   }
@@ -87,7 +54,7 @@ function QuestionFieldBody({ question, value, onChange, disabled }: QuestionFiel
         {question.required && <span className="text-destructive"> *</span>}
       </Label>
       {description}
-      {question.type === 'radio' ? (
+      {question.type === 'radio' || question.type === 'bool' ? (
         <div role="radiogroup" className="flex flex-col gap-2 pt-1">
           {options.map((option) => (
             <label key={option} className="flex items-start gap-2 text-sm">
