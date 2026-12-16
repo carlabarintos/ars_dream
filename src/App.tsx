@@ -16,6 +16,7 @@ import { AuditLogPage } from '@/features/admin/AuditLogPage'
 import { FunnelAnalyticsPage } from '@/features/admin/FunnelAnalyticsPage'
 import { PaymentReviewPage } from '@/features/admin/PaymentReviewPage'
 import { QueueReviewPage } from '@/features/admin/QueueReviewPage'
+import { QuestionnaireResponsesPage } from '@/features/admin/QuestionnaireResponsesPage'
 import { QuestionnaireTemplatesPage } from '@/features/admin/QuestionnaireTemplatesPage'
 import { RevenuePage } from '@/features/admin/RevenuePage'
 import { ReviewsPage } from '@/features/admin/ReviewsPage'
@@ -121,6 +122,16 @@ function AppRoutes() {
             <RequireAuth>
               <RequireAdmin>
                 <PaymentReviewPage />
+              </RequireAdmin>
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/admin/marathons/:marathonId/responses"
+          element={
+            <RequireAuth>
+              <RequireAdmin>
+                <QuestionnaireResponsesPage />
               </RequireAdmin>
             </RequireAuth>
           }

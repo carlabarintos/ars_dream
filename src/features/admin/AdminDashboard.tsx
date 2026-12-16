@@ -221,6 +221,11 @@ export function AdminDashboard() {
                   <Button variant="outline" size="sm" asChild>
                     <Link to={`/admin/marathons/${marathon.id}/payments`}>Payments</Link>
                   </Button>
+                  {(marathon.questions ?? []).length > 0 && (
+                    <Button variant="outline" size="sm" asChild>
+                      <Link to={`/admin/marathons/${marathon.id}/responses`}>Responses</Link>
+                    </Button>
+                  )}
                   {marathon.status === 'draft' && (
                     <Button
                       size="sm"

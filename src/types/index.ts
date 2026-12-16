@@ -65,15 +65,21 @@ export interface MarathonPackage {
   adminOnly?: boolean
 }
 
-export type QuestionType = 'text' | 'bool' | 'int' | 'dropdown'
+/** 'section' and 'info' are not questions and never hold an answer: 'section' starts a new page (its label/description the page's heading), 'info' is a title and text shown in place. */
+export type QuestionType = 'text' | 'paragraph' | 'bool' | 'int' | 'date' | 'radio' | 'checkboxes' | 'dropdown' | 'section' | 'info'
 
 /** A single registration question an admin defines for a marathon, e.g. an agreement checkbox, emergency contact, dietary restrictions. */
 export interface MarathonQuestion {
   id: string
+  /** Plain text, for everywhere formatting can't show (answer snapshots, CSV, emails). */
   label: string
+  /** The label with the admin's formatting (bold, italics, links…), shown to registrants via RichText. Absent means plain `label`. */
+  labelHtml?: string
+  /** Help text shown under the label, as HTML (sanitized when shown). */
+  description?: string
   type: QuestionType
   required: boolean
-  /** Choices for a 'dropdown' item. */
+  /** Choices for a 'radio' / 'checkboxes' / 'dropdown' item. A 'checkboxes' answer stores the picked ones joined by newlines. */
   options?: string[]
   /** Name of the questionnaire this question belongs to (a marathon can have several, e.g. "Terms & Conditions", "Health Declaration"). Absent on older questions — grouped under DEFAULT_QUESTIONNAIRE_NAME. */
   questionnaire?: string

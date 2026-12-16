@@ -15,7 +15,6 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { getFriendlyErrorMessage } from '@/lib/friendly-error'
 import { cn, formatPackagePrice } from '@/lib/utils'
 import { formatTransferParty, type Marathon, type QuestionAnswer, type Registration } from '@/types'
@@ -33,6 +32,7 @@ import {
 } from './api'
 import { BookingDocumentFrame, UploadedFileButton } from './BookingDocumentDialog'
 import { ExtraPassports } from './ExtraPassports'
+import { QuestionField } from './QuestionField'
 import { getBookingDocuments, downloadBookingDocument } from './booking-documents'
 import {
   getFinalInvoiceBalance,
@@ -47,7 +47,9 @@ import {
   isLeadEmail,
   runnerPrefix,
   isOnFinalInvoice,
+  isContentOnly,
   isQuestionAnswered,
+  splitIntoPages,
   isValidEmail,
 } from './registration-flow'
 import { getStepDueDate, packageDepositLabel, runnerShare } from '../../../functions/src/email-template'
@@ -125,6 +127,9 @@ export function RegistrationWizard({
       (questionnaires.length === 1 ? questionnaires[0].name : null),
   )
   const activeItems = questionnaires.find((q) => q.name === openQuestionnaire)?.questions ?? []
+  const pages = splitIntoPages(activeItems)
+  const [page, setPage] = useState(0)
+  const pageItems = pages[page] ?? []
   const [deferTerms, setDeferTerms] = useState(false)
   const pendingStep = getPendingActionStep(registration, marathon, { deferTerms })
   const canDeferTerms = getPendingActionStep(registration, marathon, { deferTerms: true }) !== 'transfer_terms'
@@ -216,6 +221,14 @@ export function RegistrationWizard({
     }
   }
 
+  function goToPage(next: number) {
+    if (next > page && pageItems.some((item) => item.required && !isLocked(item.id) && !isQuestionAnswered(item, answerValues[item.id]))) {
+      toast.error('Please complete all required items.')
+      return
+    }
+    setPage(next)
+  }
+
   async function handleSubmitAnswers() {
     const missingRequired = activeItems.some(
       (item) => item.required && !isQuestionAnswered(item, answerValues[item.id]),
@@ -237,6 +250,7 @@ export function RegistrationWizard({
     setIsSubmitting(true)
     try {
       await submitQuestionnaireAnswers(registration, runner, answers)
+      setPage(0)
       const answered = new Set(answers.map((answer) => answer.questionId))
       const remaining = questionnaires.filter((q) => !q.questions.some((item) => answered.has(item.id)))
       const nextRunner = runners.findIndex(
@@ -579,7 +593,10 @@ export function RegistrationWizard({
                   key={questionnaire.name}
                   variant="outline"
                   className="h-auto justify-between py-3"
-                  onClick={() => setOpenQuestionnaire(questionnaire.name)}
+                  onClick={() => {
+                    setOpenQuestionnaire(questionnaire.name)
+                    setPage(0)
+                  }}
                 >
                   <span className="flex items-center gap-2 text-left whitespace-normal">
                     {isDone && <CheckCircle2Icon className="text-primary size-4 shrink-0" />}
@@ -607,79 +624,51 @@ export function RegistrationWizard({
                 variant="link"
                 size="sm"
                 className="h-auto self-start p-0"
-                onClick={() => setOpenQuestionnaire(null)}
+                onClick={() => {
+                  setOpenQuestionnaire(null)
+                  setPage(0)
+                }}
               >
                 <ChevronLeftIcon />
                 All questionnaires
               </Button>
             )}
-            {activeItems.map((item) => (
-              <div key={item.id} className="flex flex-col gap-1.5">
-                <Label
-                  htmlFor={item.id}
-                  className={`block whitespace-pre-line leading-snug ${item.type === 'bool' ? 'font-normal' : ''}`}
-                >
-                  {item.label}
-                  {item.type !== 'bool' && item.required && <span className="text-destructive"> *</span>}
-                </Label>
-                {item.type === 'bool' ? (
-                  <Checkbox
-                    id={item.id}
-                    disabled={isLocked(item.id)}
-                    checked={answerValues[item.id] === 'Yes'}
-                    onCheckedChange={(v) =>
-                      setAnswerValues((values) => ({
-                        ...values,
-                        [item.id]: v === true ? 'Yes' : 'No',
-                      }))
-                    }
-                  />
-                ) : item.type === 'dropdown' ? (
-                  <Select
-                    disabled={isLocked(item.id)}
-                    value={answerValues[item.id] ?? ''}
-                    onValueChange={(value) =>
-                      setAnswerValues((values) => ({
-                        ...values,
-                        [item.id]: value,
-                      }))
-                    }
-                  >
-                    <SelectTrigger id={item.id} className="h-auto min-h-10 text-left whitespace-normal">
-                      <SelectValue placeholder="Select…" />
-                    </SelectTrigger>
-                    <SelectContent className="max-w-[var(--radix-select-trigger-width)]">
-                      {(item.options ?? []).map((option) => (
-                        <SelectItem key={option} value={option}>
-                          {option}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                ) : (
-                  <Input
-                    id={item.id}
-                    disabled={isLocked(item.id)}
-                    type={item.type === 'int' ? 'number' : 'text'}
-                    value={answerValues[item.id] ?? ''}
-                    onChange={(e) =>
-                      setAnswerValues((values) => ({
-                        ...values,
-                        [item.id]: e.target.value,
-                      }))
-                    }
-                  />
-                )}
-              </div>
+            {pages.length > 1 && (
+              <p className="text-muted-foreground text-xs">
+                Page {page + 1} of {pages.length}
+              </p>
+            )}
+            {pageItems.map((item) => (
+              <QuestionField
+                key={item.id}
+                question={item}
+                disabled={isLocked(item.id)}
+                value={answerValues[item.id]}
+                onChange={(value) => setAnswerValues((values) => ({ ...values, [item.id]: value }))}
+              />
             ))}
             <DialogFooter>
-              <Button variant="outline" onClick={onClose}>
-                Cancel
-              </Button>
-              {activeItems.some((item) => !isLocked(item.id)) && (
-                <Button loading={isSubmitting} onClick={handleSubmitAnswers}>
-                  Submit Answers
+              {page > 0 ? (
+                <Button variant="outline" onClick={() => setPage(page - 1)}>
+                  <ChevronLeftIcon />
+                  Back
                 </Button>
+              ) : (
+                <Button variant="outline" onClick={onClose}>
+                  Cancel
+                </Button>
+              )}
+              {page < pages.length - 1 ? (
+                <Button onClick={() => goToPage(page + 1)}>
+                  Next
+                  <ChevronRightIcon />
+                </Button>
+              ) : (
+                activeItems.some((item) => !isContentOnly(item.type) && !isLocked(item.id)) && (
+                  <Button loading={isSubmitting} onClick={handleSubmitAnswers}>
+                    Submit Answers
+                  </Button>
+                )
               )}
             </DialogFooter>
           </div>

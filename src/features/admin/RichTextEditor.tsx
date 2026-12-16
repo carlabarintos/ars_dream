@@ -12,6 +12,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 
 /**
  * Gmail-style formatting box. Uses the browser's built-in contentEditable editing (execCommand is
@@ -23,11 +24,16 @@ export function RichTextEditor({
   onUploadImage,
   id,
   initialHtml,
+  className,
+  placeholder,
 }: {
   onChange: (html: string) => void
   /** Uploads an inserted image; `url` shows it in the editor, `path` is kept on the <img> as data-storage-path. */
-  onUploadImage: (file: File) => Promise<{ url: string; path: string }>
+  onUploadImage?: (file: File) => Promise<{ url: string; path: string }>
   id?: string
+  /** Extra classes for the editing area, e.g. a smaller min height. */
+  className?: string
+  placeholder?: string
   /** Starting content, e.g. a saved signature. Only read on mount. */
   initialHtml?: string
 }) {
@@ -98,6 +104,7 @@ export function RichTextEditor({
   }
 
   async function insertImages(files: File[], range: Range | null) {
+    if (!onUploadImage) return
     for (const file of files.filter((f) => f.type.startsWith('image/'))) {
       try {
         const { url, path } = await onUploadImage(file)
@@ -219,10 +226,11 @@ export function RichTextEditor({
         {tool('Bulleted list', <ListIcon />, () => format('insertUnorderedList'))}
         {tool('Numbered list', <ListOrderedIcon />, () => format('insertOrderedList'))}
         {tool('Link', <LinkIcon />, addLink)}
-        {tool('Insert image', <ImageIcon />, () => {
-          saveCaret()
-          imageInputRef.current?.click()
-        })}
+        {onUploadImage &&
+          tool('Insert image', <ImageIcon />, () => {
+            saveCaret()
+            imageInputRef.current?.click()
+          })}
         {tool('Remove formatting', <RemoveFormattingIcon />, () => format('removeFormat'))}
       </div>
       <input ref={imageInputRef} type="file" accept="image/*" multiple className="sr-only" onChange={handleImagePick} />
@@ -234,7 +242,11 @@ export function RichTextEditor({
           aria-multiline="true"
           contentEditable
           suppressContentEditableWarning
-          className="min-h-48 px-3 py-2 text-sm outline-none [&_a]:text-primary [&_img]:my-1 [&_img]:inline-block [&_a]:underline [&_ol]:list-decimal [&_ol]:pl-6 [&_ul]:list-disc [&_ul]:pl-6"
+          data-placeholder={placeholder}
+          className={cn(
+            'min-h-48 px-3 py-2 text-sm outline-none empty:before:text-muted-foreground empty:before:content-[attr(data-placeholder)] [&_a]:text-primary [&_img]:my-1 [&_img]:inline-block [&_a]:underline [&_ol]:list-decimal [&_ol]:pl-6 [&_ul]:list-disc [&_ul]:pl-6',
+            className,
+          )}
           onInput={(event) => onChange(event.currentTarget.innerHTML)}
           onPaste={(event) => takeImageFiles(event, event.clipboardData)}
           onDrop={(event) => takeImageFiles(event, event.dataTransfer)}

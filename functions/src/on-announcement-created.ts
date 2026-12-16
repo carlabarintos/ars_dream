@@ -6,7 +6,7 @@ import { withSentry } from './sentry.js'
 
 interface MarathonQuestion {
   id: string
-  type: 'text' | 'bool' | 'int' | 'dropdown'
+  type: string
   required: boolean
 }
 

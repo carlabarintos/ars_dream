@@ -10,6 +10,8 @@ import { PackagePhotoCarousel } from '@/features/marathons/PackagePhotoCarousel'
 import { cn, formatPackagePrice } from '@/lib/utils'
 import type { QuestionType } from '@/types'
 
+import { isChoiceQuestion, QUESTION_TYPE_LABELS } from '@/features/registrations/registration-flow'
+
 export interface PreviewPackage {
   id: string
   name: string
@@ -43,13 +45,6 @@ export interface MarathonPreviewData {
   packageNotes: string
   packages: PreviewPackage[]
   questions: PreviewQuestion[]
-}
-
-const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
-  bool: 'Yes/No',
-  text: 'Short text',
-  int: 'Number',
-  dropdown: 'Multiple choice',
 }
 
 function formatDate(date: Date | null) {
@@ -225,7 +220,7 @@ export function MarathonPreviewDialog({
                       </span>
                       <Badge variant="secondary">{QUESTION_TYPE_LABELS[question.type]}</Badge>
                     </div>
-                    {question.type === 'dropdown' && question.options && question.options.length > 0 && (
+                    {isChoiceQuestion(question.type) && question.options && question.options.length > 0 && (
                       <p className="text-muted-foreground mt-1 text-xs">
                         Choices: {question.options.join(', ')}
                       </p>

@@ -1,6 +1,6 @@
 import { formatTransferParty } from '@/types'
 import { bookingDeposit } from '../../../functions/src/email-template'
-import type { InvoiceLineItem, Marathon, MarathonQuestion, Registration, RegistrationStatus, RunnerDetails, RunnerPartOf } from '@/types'
+import type { InvoiceLineItem, Marathon, MarathonQuestion, QuestionType, Registration, RegistrationStatus, RunnerDetails, RunnerPartOf } from '@/types'
 
 /** Whether a package has been picked yet — waitlist entries have none until the offer is accepted. */
 export function hasChosenPackage(registration: Registration) {
@@ -220,6 +220,34 @@ export function isQuestionAnswered(question: MarathonQuestion, value: string | u
   if (question.type === 'bool') return true
   if (question.type === 'int') return (value ?? '').trim() !== '' && !Number.isNaN(Number(value))
   return (value ?? '').trim() !== ''
+}
+
+export const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
+  text: 'Short answer',
+  paragraph: 'Paragraph',
+  radio: 'Multiple choice',
+  checkboxes: 'Checkboxes',
+  dropdown: 'Dropdown',
+  bool: 'Yes/No checkbox',
+  int: 'Number',
+  date: 'Date',
+  section: 'Section',
+  info: 'Title & text',
+}
+
+/** Items that only show text and never take an answer. */
+export const isContentOnly = (type: QuestionType) => type === 'section' || type === 'info'
+
+export const isChoiceQuestion = (type: QuestionType) => type === 'radio' || type === 'checkboxes' || type === 'dropdown'
+
+/** A questionnaire's pages: each 'section' item starts a new one, as its heading. */
+export function splitIntoPages(questions: MarathonQuestion[]) {
+  const pages: MarathonQuestion[][] = [[]]
+  for (const question of questions) {
+    if (question.type === 'section' && pages[pages.length - 1].length > 0) pages.push([])
+    pages[pages.length - 1].push(question)
+  }
+  return pages
 }
 
 export const DEFAULT_QUESTIONNAIRE_NAME = 'Questionnaire'

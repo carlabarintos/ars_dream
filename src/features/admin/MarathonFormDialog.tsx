@@ -1,9 +1,10 @@
 import { toDateInputValue } from '@/lib/utils'
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
-import { PlusIcon, XIcon } from 'lucide-react'
+import { ChevronRightIcon, PlusIcon, Trash2Icon, XIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { MarathonBanner } from '@/components/MarathonBanner'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -16,9 +17,10 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { useAuthStore } from '@/features/auth/auth-store'
-import type { Marathon, MarathonPackage, MarathonQuestion, QuestionType } from '@/types'
+import type { Marathon, MarathonPackage, MarathonQuestion } from '@/types'
 
 import {
   createMarathon,
@@ -29,9 +31,10 @@ import {
   uploadMarathonPackagePhoto,
 } from '@/features/marathons/api'
 import { useQuestionnaireTemplates } from '@/features/questionnaire-templates/use-questionnaire-templates'
-import { DEFAULT_QUESTIONNAIRE_NAME, getQuestionnaires } from '@/features/registrations/registration-flow'
+import { DEFAULT_QUESTIONNAIRE_NAME, getQuestionnaires, isContentOnly } from '@/features/registrations/registration-flow'
 
 import { MarathonPreviewDialog, type MarathonPreviewData } from './MarathonPreviewDialog'
+import { cleanQuestions, newQuestion, QuestionCardsEditor, questionsError } from './QuestionCardsEditor'
 
 const LOAD_TEMPLATE_PLACEHOLDER = ''
 const MAX_PACKAGE_PHOTOS = 6
@@ -75,30 +78,15 @@ interface PackageRow {
   photos: PackagePhotoRow[]
   offer: PackageOfferRow | null
   addOns: AddOnRow[]
-}
-
-interface QuestionRow {
-  rowId: number
-  /** The question's persisted id — kept stable across edits so existing registrants' answers stay matched to it. */
-  id: string
-  label: string
-  type: QuestionType
-  required: boolean
-  /** Comma-separated choices, only used for 'dropdown' items. */
-  options: string
+  /** New packages start expanded; saved ones start collapsed to their summary line. */
+  startOpen: boolean
 }
 
 interface QuestionnaireRow {
   key: number
   name: string
-  rows: QuestionRow[]
-}
-
-const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
-  bool: 'Yes/No',
-  text: 'Short text',
-  int: 'Number',
-  dropdown: 'Multiple choice',
+  /** Question ids are kept stable across edits so existing registrants' answers stay matched to them. */
+  questions: MarathonQuestion[]
 }
 
 function toPackageRows(packages: MarathonPackage[] | undefined): PackageRow[] {
@@ -121,17 +109,7 @@ function toPackageRows(packages: MarathonPackage[] | undefined): PackageRow[] {
       priceAmount: addOn.priceAmount.toString(),
       mandatory: addOn.mandatory ?? false,
     })),
-  }))
-}
-
-function toQuestionRows(questions: MarathonQuestion[] | undefined): QuestionRow[] {
-  return (questions ?? []).map((question) => ({
-    rowId: nextRowId++,
-    id: question.id,
-    label: question.label,
-    type: question.type,
-    required: question.required,
-    options: (question.options ?? []).join(', '),
+    startOpen: false,
   }))
 }
 
@@ -139,24 +117,16 @@ function toQuestionnaireRows(marathon: Marathon | undefined): QuestionnaireRow[]
   return getQuestionnaires(marathon).map((questionnaire) => ({
     key: nextRowId++,
     name: questionnaire.name,
-    rows: toQuestionRows(questionnaire.questions),
+    questions: questionnaire.questions,
   }))
 }
 
 function toQuestions(questionnaires: QuestionnaireRow[]): MarathonQuestion[] {
   return questionnaires.flatMap((questionnaire) =>
-    questionnaire.rows
-      .filter((row) => row.label.trim())
-      .map((row) => ({
-        id: row.id,
-        label: row.label.trim(),
-        type: row.type,
-        required: row.required,
-        questionnaire: questionnaire.name.trim() || DEFAULT_QUESTIONNAIRE_NAME,
-        ...(row.type === 'dropdown'
-          ? { options: row.options.split(',').map((option) => option.trim()).filter(Boolean) }
-          : {}),
-      })),
+    cleanQuestions(questionnaire.questions).map((question) => ({
+      ...question,
+      questionnaire: questionnaire.name.trim() || DEFAULT_QUESTIONNAIRE_NAME,
+    })),
   )
 }
 
@@ -185,7 +155,7 @@ export function MarathonFormDialog({
     marathon?.feedDeadline ? toDateInputValue(marathon.feedDeadline.toDate()) : '',
   )
   const [previewOpen, setPreviewOpen] = useState(false)
-  const [questionsOpen, setQuestionsOpen] = useState(false)
+  const [tab, setTab] = useState('event')
   const [previewData, setPreviewData] = useState<MarathonPreviewData | null>(null)
   const uid = useAuthStore((state) => state.firebaseUser?.uid)
   const { templates: questionnaireTemplates } = useQuestionnaireTemplates()
@@ -222,12 +192,12 @@ export function MarathonFormDialog({
     const template = questionnaireTemplates.find((t) => t.id === templateId)
     if (!template) return
     // Fresh ids so the same template can be added more than once without colliding answers.
-    const rows = toQuestionRows(template.questions).map((row) => ({ ...row, id: crypto.randomUUID() }))
-    setQuestionnaires((list) => [...list, { key: nextRowId++, name: template.title, rows }])
+    const questions = template.questions.map((question) => ({ ...question, id: crypto.randomUUID() }))
+    setQuestionnaires((list) => [...list, { key: nextRowId++, name: template.title, questions }])
   }
 
   function addQuestionnaire() {
-    setQuestionnaires((list) => [...list, { key: nextRowId++, name: '', rows: [] }])
+    setQuestionnaires((list) => [...list, { key: nextRowId++, name: '', questions: [newQuestion()] }])
   }
 
   function updateQuestionnaire(key: number, patch: Partial<Omit<QuestionnaireRow, 'key'>>) {
@@ -236,25 +206,6 @@ export function MarathonFormDialog({
 
   function removeQuestionnaire(key: number) {
     setQuestionnaires((list) => list.filter((q) => q.key !== key))
-  }
-
-  function updateRows(key: number, update: (rows: QuestionRow[]) => QuestionRow[]) {
-    setQuestionnaires((list) => list.map((q) => (q.key === key ? { ...q, rows: update(q.rows) } : q)))
-  }
-
-  function addQuestion(key: number) {
-    updateRows(key, (rows) => [
-      ...rows,
-      { rowId: nextRowId++, id: crypto.randomUUID(), label: '', type: 'bool', required: false, options: '' },
-    ])
-  }
-
-  function removeQuestion(key: number, rowId: number) {
-    updateRows(key, (rows) => rows.filter((row) => row.rowId !== rowId))
-  }
-
-  function updateQuestionRow(key: number, rowId: number, patch: Partial<Omit<QuestionRow, 'rowId' | 'id'>>) {
-    updateRows(key, (rows) => rows.map((row) => (row.rowId === rowId ? { ...row, ...patch } : row)))
   }
 
   function addPackage() {
@@ -273,6 +224,7 @@ export function MarathonFormDialog({
         photos: [],
         offer: null,
         addOns: [],
+        startOpen: true,
       },
     ])
   }
@@ -414,6 +366,11 @@ export function MarathonFormDialog({
     const validPackageRows = packageRows.filter((row) => row.name.trim())
 
     const questions = toQuestions(questionnaires)
+    const questionError = questionsError(questions)
+    if (questionError) {
+      toast.error(questionError)
+      return
+    }
 
     if (!bannerFile && !marathon?.bannerImageUrl) {
       toast.error('Upload a banner image.')
@@ -504,6 +461,7 @@ export function MarathonFormDialog({
         setHotelFile(null)
         setHotelPreviewUrl(undefined)
         setFeedDeadline('')
+        setTab('event')
       }
       setOpen(false)
     } catch (error) {
@@ -512,6 +470,8 @@ export function MarathonFormDialog({
       setIsSubmitting(false)
     }
   }
+
+  const packageCount = packageRows.filter((row) => row.name.trim()).length
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -522,468 +482,520 @@ export function MarathonFormDialog({
           </Button>
         )}
       </DialogTrigger>
-      <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>{isEditing ? 'Edit Marathon' : 'New Marathon'}</DialogTitle>
-        </DialogHeader>
-        <form ref={formRef} onSubmit={handleSubmit} className="flex flex-col gap-3">
-          <Field label="Title" name="title" required defaultValue={marathon?.title} />
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="description">Description</Label>
-            <Textarea
-              id="description"
-              name="description"
-              required
-              defaultValue={marathon?.description}
-            />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="bannerFile">Banner image</Label>
-            {bannerPreviewUrl && (
-              <MarathonBanner
-                url={bannerPreviewUrl}
-                vertical={bannerVertical}
-                sideUrl={sidePreviewUrl}
-                className="aspect-[5/2] w-full rounded-md border border-border"
-              />
-            )}
-            <Input id="bannerFile" type="file" accept="image/*" onChange={handleBannerFileChange} />
-            <p className="text-muted-foreground text-xs">
-              {bannerVertical
-                ? 'Vertical logo: best at 600×800 px (3:4 portrait). It is shown whole, never cropped.'
-                : 'Any size works and nothing is cut off. A wide image (about 2000×800 px) fills the banner best; other shapes get a soft blurred border. The title sits over the bottom edge.'}
-            </p>
-            <label className="flex items-center gap-1.5 text-xs">
-              <input type="checkbox" checked={bannerVertical} onChange={(e) => setBannerVertical(e.target.checked)} />
-              Vertical logo (show uncropped beside the title instead of filling the banner)
-            </label>
-            {bannerVertical && (
-              <>
-                <Label htmlFor="bannerSideFile" className="mt-1">Side photo (optional, fills the space beside the logo)</Label>
-                {sidePreviewUrl && (
+      <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto pt-0 [&>button]:z-20">
+        <form
+          ref={formRef}
+          onSubmit={handleSubmit}
+          // A stray Enter in any one-line field would otherwise save the whole marathon.
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && e.target instanceof HTMLInputElement) e.preventDefault()
+          }}
+          // Required fields can sit on a hidden tab, where the browser can't show its message.
+          onInvalidCapture={(e) => {
+            const panel = (e.target as HTMLElement).closest('[data-tab]')?.getAttribute('data-tab')
+            if (panel) setTab(panel)
+            toast.error('Fill in the required fields.', { id: 'marathon-required' })
+          }}
+          className="flex flex-col"
+        >
+          <Tabs value={tab} onValueChange={setTab} className="gap-0">
+            <div className="bg-background sticky top-0 z-10 -mx-6 flex flex-col gap-3 border-b border-border px-6 pt-6 pb-3">
+              <DialogHeader>
+                <DialogTitle>{isEditing ? `Edit ${marathon.title}` : 'New Marathon'}</DialogTitle>
+              </DialogHeader>
+              <TabsList className="w-full justify-start overflow-x-auto">
+                <TabsTrigger value="event">1. Event</TabsTrigger>
+                <TabsTrigger value="dates">2. Dates</TabsTrigger>
+                <TabsTrigger value="packages">3. Packages{packageCount > 0 && ` (${packageCount})`}</TabsTrigger>
+                <TabsTrigger value="payment">4. Payment &amp; Offer</TabsTrigger>
+                <TabsTrigger value="questions">5. Questionnaires{questionnaires.length > 0 && ` (${questionnaires.length})`}</TabsTrigger>
+              </TabsList>
+            </div>
+
+            <TabPanel value="event" hint="What runners see on the marathon page.">
+              <Field label="Title" name="title" required defaultValue={marathon?.title} />
+              <Field label="Location" name="location" required defaultValue={marathon?.location} />
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="description">Description</Label>
+                <Textarea id="description" name="description" required rows={4} defaultValue={marathon?.description} />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="bannerFile">Banner image</Label>
+                {bannerPreviewUrl && (
+                  <MarathonBanner
+                    url={bannerPreviewUrl}
+                    vertical={bannerVertical}
+                    sideUrl={sidePreviewUrl}
+                    className="aspect-[5/2] w-full rounded-md border border-border"
+                  />
+                )}
+                <Input id="bannerFile" type="file" accept="image/*" onChange={handleBannerFileChange} />
+                <p className="text-muted-foreground text-xs">
+                  {bannerVertical
+                    ? 'Vertical logo: best at 600×800 px (3:4 portrait). It is shown whole, never cropped.'
+                    : 'Any size works and nothing is cut off. A wide image (about 2000×800 px) fills the banner best; other shapes get a soft blurred border. The title sits over the bottom edge.'}
+                </p>
+                <label className="flex items-center gap-1.5 text-xs">
+                  <input type="checkbox" checked={bannerVertical} onChange={(e) => setBannerVertical(e.target.checked)} />
+                  Vertical logo (show uncropped beside the title instead of filling the banner)
+                </label>
+                {bannerVertical && (
+                  <>
+                    <Label htmlFor="bannerSideFile" className="mt-1">Side photo (optional, fills the space beside the logo)</Label>
+                    {sidePreviewUrl && (
+                      <div className="flex items-start gap-2">
+                        <img src={sidePreviewUrl} alt="" className="h-32 flex-1 rounded-md border border-border object-cover" />
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => {
+                            setSideFile(null)
+                            setSidePreviewUrl(undefined)
+                          }}
+                          aria-label="Remove side photo"
+                        >
+                          <XIcon className="size-4" />
+                        </Button>
+                      </div>
+                    )}
+                    <Input
+                      id="bannerSideFile"
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0]
+                        e.target.value = ''
+                        if (!file) return
+                        setSideFile(file)
+                        setSidePreviewUrl(URL.createObjectURL(file))
+                      }}
+                    />
+                    <p className="text-muted-foreground text-xs">Best at 1400×800 px (7:4 landscape), e.g. the city skyline or race course. It's cropped to fill and the title sits over its bottom edge.</p>
+                  </>
+                )}
+              </div>
+              <Field label="Internal code (optional, staff only)" name="code" defaultValue={marathon?.code} />
+            </TabPanel>
+
+            <TabPanel value="dates" hint="When the race is, when people can join, and how many spots there are.">
+              <div className="grid gap-3 sm:grid-cols-3">
+                <Field
+                  label="Race day"
+                  name="eventDate"
+                  type="date"
+                  defaultValue={marathon?.eventDate ? toDateInputValue(marathon.eventDate.toDate()) : undefined}
+                />
+                <Field
+                  label="Waitlist opens"
+                  name="registrationOpensAt"
+                  type="date"
+                  defaultValue={marathon?.registrationOpensAt ? toDateInputValue(marathon.registrationOpensAt.toDate()) : undefined}
+                />
+                <Field
+                  label="Waitlist closes"
+                  name="registrationClosesAt"
+                  type="date"
+                  defaultValue={marathon?.registrationClosesAt ? toDateInputValue(marathon.registrationClosesAt.toDate()) : undefined}
+                />
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="flex flex-col gap-1.5">
+                  <Field
+                    label="Capacity (optional)"
+                    name="capacity"
+                    type="number"
+                    defaultValue={marathon?.capacity ? String(marathon.capacity) : undefined}
+                  />
+                  <p className="text-muted-foreground text-xs">Leave blank if not set yet; people can still join the waitlist.</p>
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="feedDeadline">Show on Home until (optional)</Label>
+                  <Input id="feedDeadline" type="date" value={feedDeadline} onChange={(e) => setFeedDeadline(e.target.value)} />
+                  <p className="text-muted-foreground text-xs">
+                    Drops off the Home feed after this date. Blank = shown for as long as it's published.
+                  </p>
+                </div>
+              </div>
+            </TabPanel>
+
+            <TabPanel value="packages" hint={'The options a runner picks from, e.g. "Standard" vs "VIP". Packages without a name are not saved.'}>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="sharedInclusions">Included in every package (optional)</Label>
+                <Textarea
+                  id="sharedInclusions"
+                  name="sharedInclusions"
+                  placeholder={'One per line (each becomes a bullet)\nRace bib & entry\nAirport transfers'}
+                  rows={3}
+                  defaultValue={marathon?.sharedInclusions}
+                />
+                <p className="text-muted-foreground text-xs">Shown once above the packages, so you don't repeat them in each one.</p>
+              </div>
+
+              {packageRows.length === 0 && (
+                <p className="text-muted-foreground rounded-md border border-dashed border-border p-3 text-center text-xs">
+                  No packages yet. Add at least one.
+                </p>
+              )}
+
+              {packageRows.map((pkg) => (
+                <details key={pkg.id} open={pkg.startOpen} className="group rounded-md border border-border">
+                  <summary className="flex cursor-pointer list-none items-center gap-2 p-3 [&::-webkit-details-marker]:hidden">
+                    <ChevronRightIcon className="text-muted-foreground size-4 shrink-0 transition-transform group-open:rotate-90" />
+                    <span className="flex-1 truncate font-medium">
+                      {pkg.name.trim() || <span className="text-muted-foreground italic">Unnamed package</span>}
+                    </span>
+                    <span className="text-muted-foreground text-xs whitespace-nowrap">
+                      {pkg.priceAmount ? `${pkg.priceCurrency} ${Number(pkg.priceAmount).toLocaleString()}` : 'Price TBA'}
+                      {Number(pkg.runnerCount) > 1 && ` · ${pkg.runnerCount} runners`}
+                      {pkg.addOns.length > 0 && ` · ${pkg.addOns.length} add-on${pkg.addOns.length > 1 ? 's' : ''}`}
+                    </span>
+                    {pkg.adminOnly && <Badge variant="secondary">Admin only</Badge>}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      onClick={(e) => {
+                        e.preventDefault()
+                        removePackage(pkg.id)
+                      }}
+                      aria-label="Remove package"
+                    >
+                      <Trash2Icon className="size-4" />
+                    </Button>
+                  </summary>
+
+                  <div className="flex flex-col gap-3 border-t border-border p-3">
+                    <div className="flex flex-col gap-1">
+                      <Label htmlFor={`pkg-name-${pkg.id}`} className="text-xs">Package name</Label>
+                      <Input
+                        id={`pkg-name-${pkg.id}`}
+                        placeholder="e.g. Standard"
+                        value={pkg.name}
+                        onChange={(e) => updatePackageField(pkg.id, 'name', e.target.value)}
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      <div className="flex flex-col gap-1">
+                        <Label htmlFor={`pkg-price-${pkg.id}`} className="text-xs">Price</Label>
+                        <Input
+                          id={`pkg-price-${pkg.id}`}
+                          type="number"
+                          placeholder="TBA"
+                          value={pkg.priceAmount}
+                          onChange={(e) => updatePackageField(pkg.id, 'priceAmount', e.target.value)}
+                        />
+                      </div>
+                      <div className="flex flex-col gap-1">
+                        <Label htmlFor={`pkg-currency-${pkg.id}`} className="text-xs">Currency</Label>
+                        <Input
+                          id={`pkg-currency-${pkg.id}`}
+                          value={pkg.priceCurrency}
+                          onChange={(e) => updatePackageField(pkg.id, 'priceCurrency', e.target.value)}
+                        />
+                      </div>
+                      <div className="flex flex-col gap-1">
+                        <Label htmlFor={`pkg-deposit-${pkg.id}`} className="text-xs">Deposit per runner</Label>
+                        <Input
+                          id={`pkg-deposit-${pkg.id}`}
+                          type="number"
+                          placeholder="No deposit"
+                          value={pkg.depositAmount}
+                          onChange={(e) => updatePackageField(pkg.id, 'depositAmount', e.target.value)}
+                        />
+                      </div>
+                      <div className="flex flex-col gap-1">
+                        <Label htmlFor={`pkg-runners-${pkg.id}`} className="text-xs">Runners</Label>
+                        <Input
+                          id={`pkg-runners-${pkg.id}`}
+                          type="number"
+                          min={1}
+                          placeholder="1"
+                          value={pkg.runnerCount}
+                          onChange={(e) => updatePackageField(pkg.id, 'runnerCount', e.target.value)}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col gap-1">
+                      <Label htmlFor={`pkg-details-${pkg.id}`} className="text-xs">What's included</Label>
+                      <Textarea
+                        id={`pkg-details-${pkg.id}`}
+                        placeholder={'One per line (each becomes a bullet)\nRoundtrip airfare\n4-star hotel'}
+                        value={pkg.description}
+                        onChange={(e) => updatePackageField(pkg.id, 'description', e.target.value)}
+                        rows={3}
+                      />
+                    </div>
+
+                    <PackageSection title="Add-ons" hint='Extras a runner can tick, e.g. "Add Companion". Mandatory ones are always included.'>
+                      {pkg.addOns.map((addOn) => (
+                        <div key={addOn.id} className="flex items-center gap-2">
+                          <Input
+                            placeholder="Add-on name"
+                            value={addOn.name}
+                            onChange={(e) => updateAddOnRow(pkg.id, addOn.id, { name: e.target.value })}
+                            className="flex-1"
+                          />
+                          <Input
+                            placeholder="Price"
+                            type="number"
+                            value={addOn.priceAmount}
+                            onChange={(e) => updateAddOnRow(pkg.id, addOn.id, { priceAmount: e.target.value })}
+                            className="w-28"
+                          />
+                          <label className="flex items-center gap-1.5 text-xs">
+                            <input
+                              type="checkbox"
+                              checked={addOn.mandatory}
+                              onChange={(e) => updateAddOnRow(pkg.id, addOn.id, { mandatory: e.target.checked })}
+                            />
+                            Mandatory
+                          </label>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => removeAddOnRow(pkg.id, addOn.id)}
+                            aria-label="Remove add-on"
+                          >
+                            <XIcon className="size-4" />
+                          </Button>
+                        </div>
+                      ))}
+                      <Button type="button" variant="ghost" size="sm" className="self-start" onClick={() => addAddOnRow(pkg.id)}>
+                        <PlusIcon className="size-3.5" />
+                        Add add-on
+                      </Button>
+                    </PackageSection>
+
+                    <PackageSection title="Photos" hint={`Optional, up to ${MAX_PACKAGE_PHOTOS}, shown as a carousel to runners.`}>
+                      {pkg.photos.length > 0 && (
+                        <div className="flex flex-wrap gap-2">
+                          {pkg.photos.map((photo) => (
+                            <div key={photo.id} className="relative">
+                              <img src={photo.url} alt="" className="h-16 w-16 rounded-md border border-border object-cover" />
+                              <button
+                                type="button"
+                                onClick={() => removePackagePhoto(pkg.id, photo.id)}
+                                aria-label="Remove photo"
+                                className="bg-background absolute -top-1.5 -right-1.5 rounded-full border border-border p-0.5"
+                              >
+                                <XIcon className="size-3" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      {pkg.photos.length < MAX_PACKAGE_PHOTOS && (
+                        <Input
+                          type="file"
+                          accept="image/*"
+                          multiple
+                          aria-label="Package photos"
+                          onChange={(e) => {
+                            addPackagePhotos(pkg.id, e.target.files)
+                            e.target.value = ''
+                          }}
+                        />
+                      )}
+                    </PackageSection>
+
+                    <PackageSection title="Offer image" hint="Optional. Previewed and sendable to a runner when you send them an offer.">
+                      {pkg.offer ? (
+                        <div className="relative w-fit">
+                          <img src={pkg.offer.url} alt="" className="h-24 w-24 rounded-md border border-border object-cover" />
+                          <button
+                            type="button"
+                            onClick={() => setPackageOffer(pkg.id, null)}
+                            aria-label="Remove offer image"
+                            className="bg-background absolute -top-1.5 -right-1.5 rounded-full border border-border p-0.5"
+                          >
+                            <XIcon className="size-3" />
+                          </button>
+                        </div>
+                      ) : (
+                        <Input
+                          type="file"
+                          accept="image/*"
+                          aria-label="Offer image"
+                          onChange={(e) => {
+                            setPackageOffer(pkg.id, e.target.files?.[0] ?? null)
+                            e.target.value = ''
+                          }}
+                        />
+                      )}
+                    </PackageSection>
+
+                    <label className="flex items-center gap-1.5 text-xs">
+                      <input
+                        type="checkbox"
+                        checked={pkg.adminOnly}
+                        onChange={(e) =>
+                          setPackageRows((rows) => rows.map((row) => (row.id === pkg.id ? { ...row, adminOnly: e.target.checked } : row)))
+                        }
+                      />
+                      Admin only: hidden from the public list, for special cases (e.g. a "Shared Room" for 2 runners)
+                    </label>
+                  </div>
+                </details>
+              ))}
+
+              <Button type="button" variant="outline" className="self-start" onClick={addPackage}>
+                <PlusIcon className="size-3.5" />
+                Add package
+              </Button>
+
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="packageNotes">Notes below the packages (optional)</Label>
+                <Textarea
+                  id="packageNotes"
+                  name="packageNotes"
+                  placeholder={'One per line (each becomes a bullet)\nVisa fees not included\nPrices subject to change'}
+                  rows={3}
+                  defaultValue={marathon?.packageNotes}
+                />
+              </div>
+            </TabPanel>
+
+            <TabPanel value="payment" hint="Deadlines and details that go out in the offer and invoice emails. Each package's deposit amount is set on the Packages tab.">
+              <div className="grid gap-3 sm:grid-cols-3">
+                <Field
+                  label="Days to accept an offer"
+                  name="offerAcceptanceDays"
+                  type="number"
+                  defaultValue={(marathon?.offerAcceptanceDays ?? 1).toString()}
+                />
+                <Field
+                  label="Days to pay the deposit"
+                  name="depositDueDays"
+                  type="number"
+                  defaultValue={(marathon?.depositDueDays ?? 1).toString()}
+                />
+                <Field
+                  label="Balance due date (optional)"
+                  name="balanceDeadline"
+                  type="date"
+                  defaultValue={marathon?.balanceDeadline && toDateInputValue(marathon.balanceDeadline.toDate())}
+                />
+              </div>
+              <p className="text-muted-foreground -mt-1 text-xs">
+                An unaccepted offer is cancelled after its days run out. The deposit falls due that many days after the
+                runner accepts.
+              </p>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="paymentInstructions">Payment instructions (optional)</Label>
+                <Textarea
+                  id="paymentInstructions"
+                  name="paymentInstructions"
+                  placeholder="Bank transfer to Account #... / GCash to ..."
+                  defaultValue={marathon?.paymentInstructions}
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="hotelDetails">Hotel details (optional)</Label>
+                <Textarea
+                  id="hotelDetails"
+                  name="hotelDetails"
+                  placeholder={'One per line (each becomes a bullet)\nHotel name & address\nRoom type, check-in/out dates'}
+                  rows={3}
+                  defaultValue={marathon?.hotelDetails}
+                />
+                {hotelPreviewUrl && (
                   <div className="flex items-start gap-2">
-                    <img src={sidePreviewUrl} alt="" className="h-32 flex-1 rounded-md border border-border object-cover" />
+                    <img src={hotelPreviewUrl} alt="" className="h-32 flex-1 rounded-md border border-border object-cover" />
                     <Button
                       type="button"
                       variant="ghost"
                       size="icon"
                       onClick={() => {
-                        setSideFile(null)
-                        setSidePreviewUrl(undefined)
+                        setHotelFile(null)
+                        setHotelPreviewUrl(undefined)
                       }}
-                      aria-label="Remove side photo"
+                      aria-label="Remove hotel image"
                     >
                       <XIcon className="size-4" />
                     </Button>
                   </div>
                 )}
                 <Input
-                  id="bannerSideFile"
                   type="file"
                   accept="image/*"
+                  aria-label="Hotel image"
                   onChange={(e) => {
                     const file = e.target.files?.[0]
                     e.target.value = ''
                     if (!file) return
-                    setSideFile(file)
-                    setSidePreviewUrl(URL.createObjectURL(file))
+                    setHotelFile(file)
+                    setHotelPreviewUrl(URL.createObjectURL(file))
                   }}
                 />
-                <p className="text-muted-foreground text-xs">Best at 1400×800 px (7:4 landscape), e.g. the city skyline or race course. It's cropped to fill and the title sits over its bottom edge.</p>
-              </>
-            )}
-          </div>
-          <Field label="Location" name="location" required defaultValue={marathon?.location} />
-          <Field label="Internal code (optional, not shown to customers)" name="code" defaultValue={marathon?.code} />
-          <div className="grid grid-cols-3 gap-3">
-            <Field
-              label="Event date"
-              name="eventDate"
-              type="date"
-              defaultValue={marathon?.eventDate ? toDateInputValue(marathon.eventDate.toDate()) : undefined}
-            />
-            <Field
-              label="Registration opens"
-              name="registrationOpensAt"
-              type="date"
-              defaultValue={marathon?.registrationOpensAt ? toDateInputValue(marathon.registrationOpensAt.toDate()) : undefined}
-            />
-            <Field
-              label="Registration closes"
-              name="registrationClosesAt"
-              type="date"
-              defaultValue={marathon?.registrationClosesAt ? toDateInputValue(marathon.registrationClosesAt.toDate()) : undefined}
-            />
-          </div>
-          <Field
-            label="Capacity (optional — leave blank if not set yet; users can still join the waitlist)"
-            name="capacity"
-            type="number"
-            defaultValue={marathon?.capacity ? String(marathon.capacity) : undefined}
-          />
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="feedDeadline">Show in feed until (optional)</Label>
-            <Input
-              id="feedDeadline"
-              type="date"
-              value={feedDeadline}
-              onChange={(e) => setFeedDeadline(e.target.value)}
-            />
-            <p className="text-muted-foreground text-xs">
-              After this date the marathon drops off the Home feed. Independent of the registration
-              deadline and status below — leave blank to show for as long as it's published.
-            </p>
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="paymentInstructions">Payment instructions (optional)</Label>
-            <Textarea
-              id="paymentInstructions"
-              name="paymentInstructions"
-              placeholder="Bank transfer to Account #... / GCash to ..."
-              defaultValue={marathon?.paymentInstructions}
-            />
-          </div>
-          <div className="grid grid-cols-3 gap-3">
-            <Field
-              label="Accept offer within, days"
-              name="offerAcceptanceDays"
-              type="number"
-              defaultValue={(marathon?.offerAcceptanceDays ?? 1).toString()}
-            />
-            <Field
-              label="Deposit due, days after acceptance (optional)"
-              name="depositDueDays"
-              type="number"
-              defaultValue={(marathon?.depositDueDays ?? 1).toString()}
-            />
-            <Field
-              label="Remaining balance due (optional)"
-              name="balanceDeadline"
-              type="date"
-              defaultValue={marathon?.balanceDeadline && toDateInputValue(marathon.balanceDeadline.toDate())}
-            />
-          </div>
-          <p className="text-muted-foreground -mt-1 text-xs">
-            The offer must be accepted within that many days of being sent, and the deposit falls due that many
-            days after it's accepted. Both appear in the offer email; deposit and balance due dates on the invoice. Set each package's
-            deposit amount below.
-          </p>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="hotelDetails">Hotel details (optional)</Label>
-            <Textarea
-              id="hotelDetails"
-              name="hotelDetails"
-              placeholder={'One per line (each becomes a bullet)\nHotel name & address\nRoom type, check-in/out dates'}
-              rows={3}
-              defaultValue={marathon?.hotelDetails}
-            />
-            {hotelPreviewUrl && (
-              <div className="flex items-start gap-2">
-                <img src={hotelPreviewUrl} alt="" className="h-32 flex-1 rounded-md border border-border object-cover" />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  onClick={() => {
-                    setHotelFile(null)
-                    setHotelPreviewUrl(undefined)
-                  }}
-                  aria-label="Remove hotel image"
-                >
-                  <XIcon className="size-4" />
+                <p className="text-muted-foreground text-xs">Hotel details and image appear only in the offer email, not on the marathon page.</p>
+              </div>
+            </TabPanel>
+
+            <TabPanel
+              value="questions"
+              hint="Forms runners fill in once their deposit is approved (e.g. Health Declaration); each shows as its own link on their booking. Changes here don't affect the saved template."
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <Select value={LOAD_TEMPLATE_PLACEHOLDER} onValueChange={addQuestionnaireFromTemplate}>
+                  <SelectTrigger className="w-52">
+                    <SelectValue placeholder="Add from template…" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {questionnaireTemplates.map((template) => (
+                      <SelectItem key={template.id} value={template.id}>
+                        {template.title}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Button type="button" variant="outline" size="sm" onClick={addQuestionnaire}>
+                  <PlusIcon className="size-3.5" />
+                  Blank questionnaire
                 </Button>
               </div>
-            )}
-            <Input
-              type="file"
-              accept="image/*"
-              aria-label="Hotel image"
-              onChange={(e) => {
-                const file = e.target.files?.[0]
-                e.target.value = ''
-                if (!file) return
-                setHotelFile(file)
-                setHotelPreviewUrl(URL.createObjectURL(file))
-              }}
-            />
-            <p className="text-muted-foreground text-xs">
-              Shown only in the offer email, below the notes — not on the marathon page.
-            </p>
-          </div>
 
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="sharedInclusions">Included in every package (optional)</Label>
-            <Textarea
-              id="sharedInclusions"
-              name="sharedInclusions"
-              placeholder={'One per line (each becomes a bullet)\nRace bib & entry\nAirport transfers'}
-              rows={3}
-              defaultValue={marathon?.sharedInclusions}
-            />
-            <p className="text-muted-foreground text-xs">
-              Shown once above the packages, so you don't repeat them in each package's details.
-            </p>
-          </div>
+              {questionnaires.length === 0 && (
+                <p className="text-muted-foreground rounded-md border border-dashed border-border p-3 text-center text-xs">
+                  No questionnaires. Runners won't be asked anything after paying.
+                </p>
+              )}
 
-          <div className="flex flex-col gap-3">
-            <div className="flex items-center justify-between">
-              <Label>Packages</Label>
-              <Button type="button" variant="outline" size="sm" onClick={addPackage}>
-                <PlusIcon className="size-3.5" />
-                Add package
-              </Button>
-            </div>
-            <p className="text-muted-foreground text-xs">
-              Each package is a selectable option for this event, e.g. "Standard" vs "VIP", with its
-              own price and details.
-            </p>
-
-            {packageRows.length === 0 && (
-              <p className="text-muted-foreground rounded-md border border-dashed border-border p-3 text-center text-xs">
-                No packages yet. Add at least one.
-              </p>
-            )}
-
-            {packageRows.map((pkg) => (
-              <div key={pkg.id} className="flex flex-col gap-2 rounded-md border border-border p-3">
-                <div className="flex items-center gap-2">
-                  <Input
-                    placeholder="Package name (e.g. Standard)"
-                    value={pkg.name}
-                    onChange={(e) => updatePackageField(pkg.id, 'name', e.target.value)}
-                    className="flex-1"
+              {questionnaires.map((questionnaire) => (
+                <div key={questionnaire.key} className="bg-muted/30 flex flex-col gap-2 rounded-md border border-border p-3">
+                  <div className="flex items-center gap-2">
+                    <Input
+                      placeholder="Questionnaire name (e.g. Health Declaration)"
+                      value={questionnaire.name}
+                      onChange={(e) => updateQuestionnaire(questionnaire.key, { name: e.target.value })}
+                      className="flex-1 font-medium"
+                    />
+                    <span className="text-muted-foreground text-xs whitespace-nowrap">
+                      {questionnaire.questions.filter((item) => !isContentOnly(item.type)).length} questions
+                    </span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => removeQuestionnaire(questionnaire.key)}
+                      aria-label="Remove questionnaire"
+                    >
+                      <Trash2Icon className="size-4" />
+                    </Button>
+                  </div>
+                  <QuestionCardsEditor
+                    questions={questionnaire.questions}
+                    onChange={(questions) => updateQuestionnaire(questionnaire.key, { questions })}
                   />
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => removePackage(pkg.id)}
-                    aria-label="Remove package"
-                  >
-                    <XIcon className="size-4" />
-                  </Button>
                 </div>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  <div className="flex flex-col gap-1">
-                    <Label htmlFor={`pkg-price-${pkg.id}`} className="text-muted-foreground text-xs">
-                      Price
-                    </Label>
-                    <Input
-                      id={`pkg-price-${pkg.id}`}
-                      type="number"
-                      placeholder="TBA"
-                      value={pkg.priceAmount}
-                      onChange={(e) => updatePackageField(pkg.id, 'priceAmount', e.target.value)}
-                    />
-                  </div>
-                  <div className="flex flex-col gap-1">
-                    <Label htmlFor={`pkg-currency-${pkg.id}`} className="text-muted-foreground text-xs">
-                      Currency
-                    </Label>
-                    <Input
-                      id={`pkg-currency-${pkg.id}`}
-                      value={pkg.priceCurrency}
-                      onChange={(e) => updatePackageField(pkg.id, 'priceCurrency', e.target.value)}
-                    />
-                  </div>
-                  <div className="flex flex-col gap-1">
-                    <Label htmlFor={`pkg-deposit-${pkg.id}`} className="text-muted-foreground text-xs">
-                      Deposit per runner (optional)
-                    </Label>
-                    <Input
-                      id={`pkg-deposit-${pkg.id}`}
-                      type="number"
-                      placeholder="No deposit"
-                      value={pkg.depositAmount}
-                      onChange={(e) => updatePackageField(pkg.id, 'depositAmount', e.target.value)}
-                    />
-                  </div>
-                  <div className="flex flex-col gap-1">
-                    <Label htmlFor={`pkg-runners-${pkg.id}`} className="text-muted-foreground text-xs">
-                      Runners
-                    </Label>
-                    <Input
-                      id={`pkg-runners-${pkg.id}`}
-                      type="number"
-                      min={1}
-                      placeholder="1"
-                      value={pkg.runnerCount}
-                      onChange={(e) => updatePackageField(pkg.id, 'runnerCount', e.target.value)}
-                    />
-                  </div>
-                </div>
+              ))}
+            </TabPanel>
+          </Tabs>
 
-                <label className="flex items-center gap-1.5 text-xs">
-                  <input
-                    type="checkbox"
-                    checked={pkg.adminOnly}
-                    onChange={(e) =>
-                      setPackageRows((rows) => rows.map((row) => (row.id === pkg.id ? { ...row, adminOnly: e.target.checked } : row)))
-                    }
-                  />
-                  Admin only — hidden from the public package list, for special cases (e.g. a "Shared Room" for 2 runners)
-                </label>
-
-                <Textarea
-                  placeholder={'Details, one per line (each becomes a bullet)\nRoundtrip airfare\n4-star hotel'}
-                  value={pkg.description}
-                  onChange={(e) => updatePackageField(pkg.id, 'description', e.target.value)}
-                  rows={3}
-                />
-
-                <div className="flex flex-col gap-1.5 pl-3">
-                  <Label className="text-muted-foreground text-xs">
-                    Add-ons (extras a registrant can toggle on, e.g. "Add Companion"; mark mandatory to always include)
-                  </Label>
-                  {pkg.addOns.map((addOn) => (
-                    <div key={addOn.id} className="flex items-center gap-2">
-                      <Input
-                        placeholder="Add-on name (e.g. Add Companion)"
-                        value={addOn.name}
-                        onChange={(e) => updateAddOnRow(pkg.id, addOn.id, { name: e.target.value })}
-                        className="flex-1"
-                      />
-                      <Input
-                        placeholder="Price"
-                        type="number"
-                        value={addOn.priceAmount}
-                        onChange={(e) => updateAddOnRow(pkg.id, addOn.id, { priceAmount: e.target.value })}
-                        className="w-28"
-                      />
-                      <label className="flex items-center gap-1.5 text-xs">
-                        <input
-                          type="checkbox"
-                          checked={addOn.mandatory}
-                          onChange={(e) => updateAddOnRow(pkg.id, addOn.id, { mandatory: e.target.checked })}
-                        />
-                        Mandatory
-                      </label>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => removeAddOnRow(pkg.id, addOn.id)}
-                        aria-label="Remove add-on"
-                      >
-                        <XIcon className="size-4" />
-                      </Button>
-                    </div>
-                  ))}
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="self-start"
-                    onClick={() => addAddOnRow(pkg.id)}
-                  >
-                    <PlusIcon className="size-3.5" />
-                    Add add-on
-                  </Button>
-                </div>
-
-                <div className="flex flex-col gap-1.5 pl-3">
-                  <Label className="text-muted-foreground text-xs">
-                    Photos (optional, shown as a carousel to registrants)
-                  </Label>
-                  {pkg.photos.length > 0 && (
-                    <div className="flex flex-wrap gap-2">
-                      {pkg.photos.map((photo) => (
-                        <div key={photo.id} className="relative">
-                          <img
-                            src={photo.url}
-                            alt=""
-                            className="h-16 w-16 rounded-md border border-border object-cover"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => removePackagePhoto(pkg.id, photo.id)}
-                            aria-label="Remove photo"
-                            className="bg-background absolute -top-1.5 -right-1.5 rounded-full border border-border p-0.5"
-                          >
-                            <XIcon className="size-3" />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  {pkg.photos.length < MAX_PACKAGE_PHOTOS && (
-                    <Input
-                      type="file"
-                      accept="image/*"
-                      multiple
-                      onChange={(e) => {
-                        addPackagePhotos(pkg.id, e.target.files)
-                        e.target.value = ''
-                      }}
-                    />
-                  )}
-                </div>
-
-                <div className="flex flex-col gap-1.5 pl-3">
-                  <Label className="text-muted-foreground text-xs">
-                    Standard offer image (optional — previewed and sendable to a registrant when accepting them)
-                  </Label>
-                  {pkg.offer && (
-                    <div className="relative w-fit">
-                      <img
-                        src={pkg.offer.url}
-                        alt=""
-                        className="h-24 w-24 rounded-md border border-border object-cover"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setPackageOffer(pkg.id, null)}
-                        aria-label="Remove offer image"
-                        className="bg-background absolute -top-1.5 -right-1.5 rounded-full border border-border p-0.5"
-                      >
-                        <XIcon className="size-3" />
-                      </button>
-                    </div>
-                  )}
-                  {!pkg.offer && (
-                    <Input
-                      type="file"
-                      accept="image/*"
-                      onChange={(e) => {
-                        setPackageOffer(pkg.id, e.target.files?.[0] ?? null)
-                        e.target.value = ''
-                      }}
-                    />
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="packageNotes">Notes (optional)</Label>
-            <Textarea
-              id="packageNotes"
-              name="packageNotes"
-              placeholder={'One per line (each becomes a bullet)\nVisa fees not included\nPrices subject to change'}
-              rows={3}
-              defaultValue={marathon?.packageNotes}
-            />
-            <p className="text-muted-foreground text-xs">Shown once below the packages.</p>
-          </div>
-
-          <div className="flex flex-col gap-2">
-            <Label>Questionnaires</Label>
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-3">
-              <p className="text-muted-foreground text-sm">
-                {questionnaires.length === 0
-                  ? 'No questionnaires configured.'
-                  : questionnaires
-                      .map((q) => `${q.name.trim() || DEFAULT_QUESTIONNAIRE_NAME} (${q.rows.length} items)`)
-                      .join(', ')}
-              </p>
-              <Button type="button" variant="outline" size="sm" onClick={() => setQuestionsOpen(true)}>
-                Edit questions
-              </Button>
-            </div>
-          </div>
-
-          <DialogFooter>
+          <DialogFooter className="bg-background sticky bottom-0 -mx-6 -mb-6 mt-4 items-center border-t border-border px-6 py-3">
+            {!isEditing && <p className="text-muted-foreground mr-auto text-xs">Saved as a draft. Runners can't see it until you publish.</p>}
             <Button type="button" variant="outline" onClick={handlePreview}>
               Preview
             </Button>
@@ -994,142 +1006,29 @@ export function MarathonFormDialog({
         </form>
       </DialogContent>
       <MarathonPreviewDialog open={previewOpen} onOpenChange={setPreviewOpen} data={previewData} />
-      <Dialog open={questionsOpen} onOpenChange={setQuestionsOpen}>
-        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Questionnaires</DialogTitle>
-          </DialogHeader>
-          <div className="flex flex-col gap-3">
-            <div className="flex items-center gap-2">
-              <Select value={LOAD_TEMPLATE_PLACEHOLDER} onValueChange={addQuestionnaireFromTemplate}>
-                <SelectTrigger className="w-52">
-                  <SelectValue placeholder="Add from template…" />
-                </SelectTrigger>
-                <SelectContent>
-                  {questionnaireTemplates.map((template) => (
-                    <SelectItem key={template.id} value={template.id}>
-                      {template.title}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Button type="button" variant="outline" size="sm" onClick={addQuestionnaire}>
-                <PlusIcon className="size-3.5" />
-                Add questionnaire
-              </Button>
-            </div>
-            <p className="text-muted-foreground text-xs">
-              Named questionnaires (e.g. Terms &amp; Conditions, Health Declaration) registrants answer once
-              their deposit is approved — each shows up as its own link on their booking. Add one from a saved
-              template, then edit freely below — changes here don't affect the template or other marathons.
-              Manage templates from the admin dashboard's "Manage Questionnaire Templates" link.
-            </p>
-
-            {questionnaires.length === 0 && (
-              <p className="text-muted-foreground rounded-md border border-dashed border-border p-3 text-center text-xs">
-                No questionnaires configured.
-              </p>
-            )}
-
-            {questionnaires.map((questionnaire) => (
-              <div key={questionnaire.key} className="bg-muted/30 flex flex-col gap-2 rounded-md border border-border p-3">
-                <div className="flex items-center gap-2">
-                  <Input
-                    placeholder="Questionnaire name (e.g. Terms & Conditions)"
-                    value={questionnaire.name}
-                    onChange={(e) => updateQuestionnaire(questionnaire.key, { name: e.target.value })}
-                    className="flex-1 font-medium"
-                  />
-                  <Button type="button" variant="outline" size="sm" onClick={() => addQuestion(questionnaire.key)}>
-                    <PlusIcon className="size-3.5" />
-                    Add item
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => removeQuestionnaire(questionnaire.key)}
-                    aria-label="Remove questionnaire"
-                  >
-                    <XIcon className="size-4" />
-                  </Button>
-                </div>
-
-                {questionnaire.rows.length === 0 && (
-                  <p className="text-muted-foreground text-center text-xs">No items yet.</p>
-                )}
-
-                {questionnaire.rows.map((question) => (
-                  <div key={question.rowId} className="bg-background flex flex-col gap-2 rounded-md border border-border p-3">
-                    <div className="flex items-center gap-2">
-                      <Input
-                        placeholder="Item label (e.g. I agree to the terms & conditions)"
-                        value={question.label}
-                        onChange={(e) => updateQuestionRow(questionnaire.key, question.rowId, { label: e.target.value })}
-                        className="flex-1"
-                      />
-                      <Select
-                        value={question.type}
-                        onValueChange={(value) =>
-                          updateQuestionRow(questionnaire.key, question.rowId, { type: value as QuestionType })
-                        }
-                      >
-                        <SelectTrigger className="w-40">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {Object.entries(QUESTION_TYPE_LABELS).map(([value, label]) => (
-                            <SelectItem key={value} value={value}>
-                              {label}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => removeQuestion(questionnaire.key, question.rowId)}
-                        aria-label="Remove item"
-                      >
-                        <XIcon className="size-4" />
-                      </Button>
-                    </div>
-                    <div className="flex items-center gap-4 pl-1">
-                      <label className="flex items-center gap-2 text-sm">
-                        <input
-                          type="checkbox"
-                          checked={question.required}
-                          onChange={(e) =>
-                            updateQuestionRow(questionnaire.key, question.rowId, { required: e.target.checked })
-                          }
-                        />
-                        Required
-                      </label>
-                      {question.type === 'dropdown' && (
-                        <Input
-                          placeholder="Choices, comma-separated (e.g. Vegetarian, Vegan, None)"
-                          value={question.options}
-                          onChange={(e) =>
-                            updateQuestionRow(questionnaire.key, question.rowId, { options: e.target.value })
-                          }
-                          className="flex-1"
-                        />
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ))}
-          </div>
-          <DialogFooter>
-            <Button type="button" onClick={() => setQuestionsOpen(false)}>
-              Done
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </Dialog>
+  )
+}
+
+/** Kept mounted while hidden so its uncontrolled inputs still reach the FormData on save. */
+function TabPanel({ value, hint, children }: { value: string; hint: string; children: ReactNode }) {
+  return (
+    <TabsContent value={value} forceMount data-tab={value} className="flex flex-col gap-4 pt-4 data-[state=inactive]:hidden">
+      <p className="text-muted-foreground text-sm">{hint}</p>
+      {children}
+    </TabsContent>
+  )
+}
+
+function PackageSection({ title, hint, children }: { title: string; hint: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1.5 rounded-md bg-muted/40 p-3">
+      <div>
+        <p className="text-sm font-medium">{title}</p>
+        <p className="text-muted-foreground text-xs">{hint}</p>
+      </div>
+      {children}
+    </div>
   )
 }
 
