@@ -1,10 +1,13 @@
 import { useState, type ComponentType } from 'react'
+import { toast } from 'sonner'
 import {
   AlignLeftIcon,
   ArrowDownIcon,
   ArrowUpIcon,
   CalendarIcon,
   ChevronDownIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
   CircleDotIcon,
   CopyIcon,
   EyeIcon,
@@ -28,7 +31,13 @@ import { cn } from '@/lib/utils'
 import type { MarathonQuestion, QuestionType } from '@/types'
 
 import { QuestionField } from '@/features/registrations/QuestionField'
-import { isChoiceQuestion, isContentOnly, QUESTION_TYPE_LABELS } from '@/features/registrations/registration-flow'
+import {
+  isChoiceQuestion,
+  isContentOnly,
+  isQuestionAnswered,
+  QUESTION_TYPE_LABELS,
+  splitIntoPages,
+} from '@/features/registrations/registration-flow'
 import { htmlToText, textToHtml } from '@/lib/safe-html'
 
 import { RichTextEditor } from './RichTextEditor'
@@ -46,6 +55,8 @@ const TYPE_ICONS: Record<QuestionType, ComponentType<{ className?: string }>> = 
   info: HeadingIcon,
 }
 
+const CHECK_LABEL_PRESETS = ['Noted', 'I agree', 'I accept and understand']
+
 export const newQuestion = (): MarathonQuestion => ({
   id: crypto.randomUUID(),
   label: '',
@@ -60,8 +71,9 @@ export function cleanQuestions(questions: MarathonQuestion[]): MarathonQuestion[
     .map((q) => ({ ...q, description: q.description && htmlToText(q.description) ? q.description : '' }))
     // An untitled section still breaks the page, and an untitled text block may be all description.
     .filter((q) => q.type === 'section' || q.label.trim() || (q.type === 'info' && q.description))
-    .map(({ options, description, labelHtml, ...q }) => ({
+    .map(({ options, description, labelHtml, checkLabel, ...q }) => ({
       ...q,
+      ...(q.type === 'bool' && checkLabel?.trim() ? { checkLabel: checkLabel.trim() } : {}),
       label: q.label.trim(),
       required: !isContentOnly(q.type) && q.required,
       ...(labelHtml && q.label.trim() ? { labelHtml } : {}),
@@ -82,13 +94,33 @@ export function questionsError(questions: MarathonQuestion[]) {
 export function QuestionCardsEditor({
   questions,
   onChange,
+  heading,
+  title,
 }: {
   questions: MarathonQuestion[]
   onChange: (questions: MarathonQuestion[]) => void
+  /** Shown as the preview's dialog title, like the marathon title in the runner's wizard. */
+  heading?: string
+  /** The questionnaire's name, shown under the heading in the preview. */
+  title?: string
 }) {
   const [activeId, setActiveId] = useState<string | null>(null)
   const [isPreview, setIsPreview] = useState(false)
   const [previewValues, setPreviewValues] = useState<Record<string, string>>({})
+  const [previewPage, setPreviewPage] = useState(0)
+  const previewPages = splitIntoPages(cleanQuestions(questions))
+  const pageIndex = Math.min(previewPage, previewPages.length - 1)
+  const pageItems = previewPages[pageIndex]
+
+  // Same required-item check as the runner's wizard, so admins see where it would stop them.
+  function previewNext(isSubmit: boolean) {
+    if (pageItems.some((item) => item.required && !isQuestionAnswered(item, previewValues[item.id]))) {
+      toast.error('Please complete all required items.')
+      return
+    }
+    if (isSubmit) toast.success('Preview only: nothing was saved.')
+    else setPreviewPage(pageIndex + 1)
+  }
 
   const update = (id: string, patch: Partial<MarathonQuestion>) =>
     onChange(questions.map((q) => (q.id === id ? { ...q, ...patch } : q)))
@@ -116,22 +148,59 @@ export function QuestionCardsEditor({
   return (
     <div className="flex flex-col gap-2">
       <div className="flex justify-end">
-        <Button type="button" variant="ghost" size="sm" onClick={() => setIsPreview((v) => !v)} disabled={questions.length === 0}>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            setIsPreview((v) => !v)
+            setPreviewPage(0)
+          }}
+          disabled={questions.length === 0}
+        >
           {isPreview ? <PencilIcon className="size-3.5" /> : <EyeIcon className="size-3.5" />}
           {isPreview ? 'Back to editing' : 'Preview'}
         </Button>
       </div>
 
       {isPreview ? (
-        <div className="bg-background flex flex-col gap-4 rounded-md border border-border p-4">
-          {cleanQuestions(questions).map((question) => (
-            <QuestionField
-              key={question.id}
-              question={question}
-              value={previewValues[question.id]}
-              onChange={(value) => setPreviewValues((values) => ({ ...values, [question.id]: value }))}
-            />
-          ))}
+        <div className="bg-muted/50 flex flex-col items-center gap-2 rounded-md p-3 sm:p-6">
+          <div className="bg-background flex w-full max-w-md flex-col gap-4 rounded-xl border border-border p-5 shadow-sm">
+            <div className="flex flex-col gap-1.5">
+              <p className="font-display text-2xl leading-none tracking-wide">{heading?.trim() || 'Marathon title'}</p>
+              <p className="text-muted-foreground text-sm">{title?.trim() || 'Questionnaire'}</p>
+            </div>
+            {previewPages.length > 1 && (
+              <p className="text-muted-foreground text-xs">
+                Page {pageIndex + 1} of {previewPages.length}
+              </p>
+            )}
+            {pageItems.map((question) => (
+              <QuestionField
+                key={question.id}
+                question={question}
+                value={previewValues[question.id]}
+                onChange={(value) => setPreviewValues((values) => ({ ...values, [question.id]: value }))}
+              />
+            ))}
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <Button type="button" variant="outline" disabled={pageIndex === 0} onClick={() => setPreviewPage(pageIndex - 1)}>
+                <ChevronLeftIcon />
+                Back
+              </Button>
+              {pageIndex < previewPages.length - 1 ? (
+                <Button type="button" onClick={() => previewNext(false)}>
+                  Next
+                  <ChevronRightIcon />
+                </Button>
+              ) : (
+                <Button type="button" onClick={() => previewNext(true)}>
+                  Submit Answers
+                </Button>
+              )}
+            </div>
+          </div>
+          <p className="text-muted-foreground text-xs">What the runner sees. Nothing you enter here is saved.</p>
         </div>
       ) : (
         <>
@@ -180,6 +249,9 @@ export function QuestionCardsEditor({
                     {isChoiceQuestion(question.type) && (question.options ?? []).length > 0 && (
                       <span className="text-muted-foreground mt-1 block text-xs">{question.options!.join(' · ')}</span>
                     )}
+                    {question.type === 'bool' && question.checkLabel && (
+                      <span className="text-muted-foreground mt-1 block text-xs">☐ {question.checkLabel}</span>
+                    )}
                   </span>
                   <Badge variant="secondary">{QUESTION_TYPE_LABELS[question.type]}</Badge>
                 </button>
@@ -191,37 +263,15 @@ export function QuestionCardsEditor({
               update(question.id, { options: options.map((o, j) => (j === i ? value : o)) })
             return (
               <div key={question.id} className="bg-background border-primary flex flex-col gap-3 rounded-md border border-l-4 p-4">
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
-                  <div className="flex-1">
-                    <RichTextEditor
-                      key={`${question.id}-label`}
-                      initialHtml={question.labelHtml ?? textToHtml(question.label)}
-                      onChange={(html) => update(question.id, { labelHtml: html, label: htmlToText(html) })}
-                      placeholder={
-                        question.type === 'section' ? 'Section title (starts a new page)' : question.type === 'info' ? 'Title' : 'Question'
-                      }
-                      className="bg-muted/40 min-h-10"
-                    />
-                  </div>
-                  {!isContentOnly(question.type) && (
-                  <Select value={question.type} onValueChange={(value) => changeType(question, value as QuestionType)}>
-                    <SelectTrigger className="sm:w-48">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {(Object.keys(QUESTION_TYPE_LABELS) as QuestionType[]).filter((type) => !isContentOnly(type)).map((type) => {
-                        const TypeIcon = TYPE_ICONS[type]
-                        return (
-                          <SelectItem key={type} value={type}>
-                            <TypeIcon className="size-4" />
-                            {QUESTION_TYPE_LABELS[type]}
-                          </SelectItem>
-                        )
-                      })}
-                    </SelectContent>
-                  </Select>
-                  )}
-                </div>
+                <RichTextEditor
+                  key={`${question.id}-label`}
+                  initialHtml={question.labelHtml ?? textToHtml(question.label)}
+                  onChange={(html) => update(question.id, { labelHtml: html, label: htmlToText(html) })}
+                  placeholder={
+                    question.type === 'section' ? 'Section title (starts a new page)' : question.type === 'info' ? 'Title' : 'Question'
+                  }
+                  className="bg-muted/40 min-h-10"
+                />
                 <RichTextEditor
                   key={`${question.id}-description`}
                   initialHtml={question.description}
@@ -229,6 +279,28 @@ export function QuestionCardsEditor({
                   placeholder={question.type === 'info' ? 'Text' : 'Description (optional)'}
                   className={question.type === 'info' ? 'min-h-20' : 'min-h-8 text-xs'}
                 />
+
+                {!isContentOnly(question.type) && (
+                  <div className="flex items-center gap-2">
+                    <span className="text-muted-foreground text-xs">Answer type</span>
+                    <Select value={question.type} onValueChange={(value) => changeType(question, value as QuestionType)}>
+                      <SelectTrigger className="h-8 w-48">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {(Object.keys(QUESTION_TYPE_LABELS) as QuestionType[]).filter((type) => !isContentOnly(type)).map((type) => {
+                          const TypeIcon = TYPE_ICONS[type]
+                          return (
+                            <SelectItem key={type} value={type}>
+                              <TypeIcon className="size-4" />
+                              {QUESTION_TYPE_LABELS[type]}
+                            </SelectItem>
+                          )
+                        })}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
 
                 {isChoiceQuestion(question.type) ? (
                   <div className="flex flex-col gap-1.5">
@@ -272,9 +344,36 @@ export function QuestionCardsEditor({
                     </Button>
                   </div>
                 ) : question.type === 'bool' ? (
-                  <p className="text-muted-foreground text-xs">
-                    A single tick box, e.g. "I agree to the terms". Unticked counts as "No".
-                  </p>
+                  <div className="flex flex-col gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-muted-foreground text-xs">Tick box text</span>
+                      {CHECK_LABEL_PRESETS.map((preset) => (
+                        <Button
+                          key={preset}
+                          type="button"
+                          size="sm"
+                          variant={question.checkLabel === preset ? 'default' : 'outline'}
+                          className="h-8"
+                          onClick={() => update(question.id, { checkLabel: question.checkLabel === preset ? '' : preset })}
+                        >
+                          {preset}
+                        </Button>
+                      ))}
+                      <Input
+                        placeholder="Or type your own"
+                        aria-label="Custom tick box text"
+                        value={CHECK_LABEL_PRESETS.includes(question.checkLabel ?? '') ? '' : (question.checkLabel ?? '')}
+                        onChange={(e) => update(question.id, { checkLabel: e.target.value })}
+                        className="h-8 w-44"
+                      />
+                    </div>
+                    <p className="text-muted-foreground text-xs">
+                      {question.checkLabel?.trim()
+                        ? `The question shows above one tick box reading "${question.checkLabel.trim()}".`
+                        : 'No text picked: the question itself sits beside the tick box.'}{' '}
+                      Unticked counts as "No".
+                    </p>
+                  </div>
                 ) : null}
 
                 <div className="flex flex-wrap items-center justify-end gap-1 border-t border-border pt-2">

@@ -81,6 +81,8 @@ export interface MarathonQuestion {
   required: boolean
   /** Choices for a 'radio' / 'checkboxes' / 'dropdown' item. A 'checkboxes' answer stores the picked ones joined by newlines. */
   options?: string[]
+  /** For a 'bool' item: the text beside its tick box (e.g. "I agree", "Noted"), with the label shown above as the statement. Absent puts the label itself beside the box. */
+  checkLabel?: string
   /** Name of the questionnaire this question belongs to (a marathon can have several, e.g. "Terms & Conditions", "Health Declaration"). Absent on older questions — grouped under DEFAULT_QUESTIONNAIRE_NAME. */
   questionnaire?: string
 }

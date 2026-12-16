@@ -169,7 +169,7 @@ export function QuestionnaireTemplateFormDialog({
 
           <div className="flex flex-col gap-1.5">
             <Label>Questions</Label>
-            <QuestionCardsEditor questions={questions} onChange={setQuestions} />
+            <QuestionCardsEditor title={title} questions={questions} onChange={setQuestions} />
           </div>
 
           <DialogFooter>

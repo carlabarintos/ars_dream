@@ -32,6 +32,19 @@ export function QuestionField({
     )
   }
 
+  if (question.type === 'bool' && question.checkLabel) {
+    return (
+      <div className="flex flex-col gap-1.5">
+        <p className="text-sm leading-snug font-medium whitespace-pre-line">{label}</p>
+        {description}
+        <label className="flex items-center gap-2 pt-1 text-sm">
+          <Checkbox disabled={disabled} checked={value === 'Yes'} onCheckedChange={(v) => onChange(v === true ? 'Yes' : 'No')} />
+          {question.checkLabel}
+        </label>
+      </div>
+    )
+  }
+
   if (question.type === 'bool') {
     return (
       <div className="flex items-start gap-2">
