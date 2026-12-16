@@ -7,25 +7,35 @@ import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
 import type { MarathonQuestion } from '@/types'
 
-/** One questionnaire item as the registrant fills it in. Also used for the admin builder's preview. */
-export function QuestionField({
-  question,
-  value,
-  onChange,
-  disabled,
-}: {
+interface QuestionFieldProps {
   question: MarathonQuestion
   value: string | undefined
   onChange: (value: string) => void
   disabled?: boolean
-}) {
+}
+
+/** One questionnaire item as the registrant fills it in, on its own card. Also used for the admin builder's preview. */
+export function QuestionField(props: QuestionFieldProps) {
+  return (
+    <div
+      className={cn(
+        'bg-card rounded-lg border border-border p-4 shadow-xs',
+        props.question.type === 'section' && 'border-t-primary border-t-4',
+      )}
+    >
+      <QuestionFieldBody {...props} />
+    </div>
+  )
+}
+
+function QuestionFieldBody({ question, value, onChange, disabled }: QuestionFieldProps) {
   const options = question.options ?? []
   const description = question.description && <RichText html={question.description} className="text-muted-foreground text-xs" />
   const label = question.labelHtml ? <RichText html={question.labelHtml} className="inline" /> : question.label
 
   if (question.type === 'section' || question.type === 'info') {
     return (
-      <div className={cn('flex flex-col gap-1', question.type === 'section' && 'border-b border-border pb-2')}>
+      <div className="flex flex-col gap-1">
         {question.label && <h3 className="font-semibold">{label}</h3>}
         {description}
       </div>

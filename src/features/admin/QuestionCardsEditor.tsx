@@ -284,7 +284,7 @@ export function QuestionCardsEditor({
                   <div className="flex items-center gap-2">
                     <span className="text-muted-foreground text-xs">Answer type</span>
                     <Select value={question.type} onValueChange={(value) => changeType(question, value as QuestionType)}>
-                      <SelectTrigger className="h-8 w-48">
+                      <SelectTrigger className="h-8 w-48 [&>span]:flex [&>span]:items-center [&>span]:gap-2">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
