@@ -66,7 +66,7 @@ export interface MarathonPackage {
 }
 
 /** 'section' and 'info' are not questions and never hold an answer: 'section' starts a new page (its label/description the page's heading), 'info' is a title and text shown in place. */
-export type QuestionType = 'text' | 'paragraph' | 'bool' | 'int' | 'date' | 'radio' | 'checkboxes' | 'dropdown' | 'section' | 'info'
+export type QuestionType = 'text' | 'paragraph' | 'bool' | 'int' | 'date' | 'radio' | 'checkboxes' | 'dropdown' | 'section' | 'info' | 'banner'
 
 /** A single registration question an admin defines for a marathon, e.g. an agreement checkbox, emergency contact, dietary restrictions. */
 export interface MarathonQuestion {
@@ -83,6 +83,10 @@ export interface MarathonQuestion {
   options?: string[]
   /** Name of the questionnaire this question belongs to (a marathon can have several, e.g. "Terms & Conditions", "Health Declaration"). Absent on older questions — grouped under DEFAULT_QUESTIONNAIRE_NAME. */
   questionnaire?: string
+  /** Image shown full-width at the top of the item's card; for a 'banner' item, the image shown above every page of its questionnaire. Public URL under `marathon-banners/`. */
+  imageUrl?: string
+  /** Accent colour (hex) for the item's card: top border, plus a light tint on sections/text blocks. */
+  color?: string
 }
 
 /** A reusable set of registration questions, authored once so admins can start a new marathon's questionnaire from it instead of rebuilding it by hand. Copied into `Marathon.questions` at authoring time — editing a template does not affect marathons that already copied from it. */

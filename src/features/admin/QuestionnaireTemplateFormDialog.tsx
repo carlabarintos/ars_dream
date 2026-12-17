@@ -1,5 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { toast } from 'sonner'
+import { ChevronRightIcon } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -125,47 +126,55 @@ export function QuestionnaireTemplateFormDialog({
             />
           </div>
 
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-center justify-between">
-              <Label htmlFor="import-csv">Import from CSV</Label>
-              <Button
-                type="button"
-                variant="link"
-                size="sm"
-                className="px-0"
-                onClick={() => downloadTextFile('questionnaire-template.csv', QUESTIONS_CSV_TEMPLATE, 'text/csv')}
-              >
-                Download template
-              </Button>
-            </div>
-            <Input
-              id="import-csv"
-              type="file"
-              accept=".csv"
-              onChange={(e) => {
-                void importCsv(e.target.files?.[0])
-                e.target.value = ''
-              }}
-            />
-            {importErrors.length > 0 && (
-              <ul className="text-destructive max-h-40 list-disc overflow-y-auto pl-5 text-sm">
-                {importErrors.map((error) => (
-                  <li key={error}>{error}</li>
-                ))}
-              </ul>
-            )}
-          </div>
+          <details className="group rounded-md border border-border">
+            <summary className="flex cursor-pointer list-none items-center gap-2 p-3 text-sm font-medium [&::-webkit-details-marker]:hidden">
+              <ChevronRightIcon className="text-muted-foreground size-4 shrink-0 transition-transform group-open:rotate-90" />
+              Import from CSV &amp; find/replace
+            </summary>
+            <div className="flex flex-col gap-3 border-t border-border p-3">
+              <div className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between">
+                  <Label htmlFor="import-csv">Import from CSV</Label>
+                  <Button
+                    type="button"
+                    variant="link"
+                    size="sm"
+                    className="px-0"
+                    onClick={() => downloadTextFile('questionnaire-template.csv', QUESTIONS_CSV_TEMPLATE, 'text/csv')}
+                  >
+                    Download template
+                  </Button>
+                </div>
+                <Input
+                  id="import-csv"
+                  type="file"
+                  accept=".csv"
+                  onChange={(e) => {
+                    void importCsv(e.target.files?.[0])
+                    e.target.value = ''
+                  }}
+                />
+                {importErrors.length > 0 && (
+                  <ul className="text-destructive max-h-40 list-disc overflow-y-auto pl-5 text-sm">
+                    {importErrors.map((error) => (
+                      <li key={error}>{error}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
 
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="find-text">Find &amp; replace (e.g. a year or date)</Label>
-            <div className="flex gap-2">
-              <Input id="find-text" placeholder="Find, e.g. 2026" value={findText} onChange={(e) => setFindText(e.target.value)} />
-              <Input placeholder="Replace with, e.g. 2027" value={replaceText} onChange={(e) => setReplaceText(e.target.value)} />
-              <Button type="button" variant="outline" onClick={replaceAll} disabled={!findText}>
-                Replace all
-              </Button>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="find-text">Find &amp; replace (e.g. a year or date)</Label>
+                <div className="flex gap-2">
+                  <Input id="find-text" placeholder="Find, e.g. 2026" value={findText} onChange={(e) => setFindText(e.target.value)} />
+                  <Input placeholder="Replace with, e.g. 2027" value={replaceText} onChange={(e) => setReplaceText(e.target.value)} />
+                  <Button type="button" variant="outline" onClick={replaceAll} disabled={!findText}>
+                    Replace all
+                  </Button>
+                </div>
+              </div>
             </div>
-          </div>
+          </details>
 
           <div className="flex flex-col gap-1.5">
             <Label>Questions</Label>

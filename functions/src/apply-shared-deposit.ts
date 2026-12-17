@@ -11,16 +11,16 @@ import { withSentry } from './sentry.js'
 // Same reasoning as reopen-marathon.ts.
 const enforceAppCheck = process.env.FUNCTIONS_EMULATOR !== 'true'
 
-// Owing a deposit, with no proof of their own under review. Their own T&C needn't be in yet: those are only due before
-// the balance (transfer_terms).
-const READY_STATUSES = ['terms_accepted', 'payment_rejected']
+// Owing a deposit. A proof of their own under review is settled too (keeping their slips), so the same transfer uploaded
+// twice needn't be reviewed twice. Their own T&C needn't be in yet: those are only due before the balance (transfer_terms).
+const READY_STATUSES = ['terms_accepted', 'payment_submitted', 'payment_rejected']
 const ENDED_STATUSES = ['rejected', 'cancelled']
 
 /**
  * One payment covering every runner on a package: the deposit already approved on one booking also settles the others'.
  * Works from any booking on the package, so it doesn't matter which runner paid. Each covered booking gets the same
  * proof and goes to deposit_paid, so onRegistrationStatusChange sends its receipt as usual. Runners who can't take it
- * yet (not signed up, or a proof of their own under review) come back as `waiting`, and the payment is marked
+ * yet (not signed up, or not accepted their offer) come back as `waiting`, and the payment is marked
  * `depositCoversPackage` so it settles them when they join (`automatic`: that call, which only acts on such a payment and never
  * refuses, so the invoice can go out instead).
  */
@@ -77,6 +77,7 @@ export async function applyDepositToPackage(registrationId: string, { automatic 
     const { depositProofUrls, depositProofSubmittedAt, approvedPaymentReferences } = source.data
     for (const { ref, data } of covered) {
       const now = new Date()
+      const proofUrls = [...new Set([...(depositProofUrls ?? []), ...(data.status === 'payment_submitted' ? (data.proofOfPaymentUrls ?? []) : [])])]
       transaction.update(ref, {
         status: 'deposit_paid',
         depositPaidAt: now,
@@ -85,8 +86,8 @@ export async function applyDepositToPackage(registrationId: string, { automatic 
           (marathon?.packages as { id: string; depositAmount?: number }[] | undefined)?.find((p) => p.id === data.packageId),
         ),
         depositCoveredBy: source.ref.id,
-        proofOfPaymentUrls: depositProofUrls ?? [],
-        depositProofUrls: depositProofUrls ?? [],
+        proofOfPaymentUrls: proofUrls,
+        depositProofUrls: proofUrls,
         proofSubmittedAt: depositProofSubmittedAt ?? null,
         depositProofSubmittedAt: depositProofSubmittedAt ?? null,
         paymentReference: approvedPaymentReferences?.[0] ?? '',
@@ -110,11 +111,72 @@ export async function applyDepositToPackage(registrationId: string, { automatic 
   return { covered: covered.map(({ ref }) => ref.id), waiting, sourceId: source.ref.id }
 }
 
-export const applySharedDeposit = onCall<{ registrationId: string }>(
+const BALANCE_DUE_STATUSES = ['final_invoiced', 'payment_submitted', 'payment_rejected']
+
+/**
+ * The balance version, from a booking whose balance was just approved (confirmed): every other runner on a final invoice
+ * is confirmed with the same proof, keeping any slips of their own under review. Their T&C still owed are recorded as
+ * accepted, so the admin must have checked that first (the dialog says so). Runners with no final invoice yet come back
+ * as `waiting`, with no follow-up: their balance is reviewed as usual.
+ */
+async function applyBalanceToPackage(registrationId: string) {
+  const registrations = db.collection('registrations')
+  const booking = (await registrations.doc(registrationId).get()).data()
+  if (!booking) throw new HttpsError('not-found', 'Registration not found.')
+  const leadId: string = booking.partOf?.registrationId ?? registrationId
+  const lead = leadId === registrationId ? booking : (await registrations.doc(leadId).get()).data()
+  if (!lead) throw new HttpsError('not-found', 'Registration not found.')
+  const runners = (await db.collection('runnerBookings').where('registrationId', '==', leadId).get()).docs.map((doc) => doc.data())
+  const refs = [
+    registrations.doc(leadId),
+    ...runners.filter((r) => r.userId).map((r) => registrations.doc(`${r.userId}_${lead.marathonId}_${lead.cycle ?? 1}`)),
+  ]
+
+  const { source, covered, waiting } = await db.runTransaction(async (transaction) => {
+    const snaps = await Promise.all(refs.map((ref) => transaction.get(ref)))
+    const group = refs
+      .map((ref, i) => ({ ref, data: snaps[i].data() }))
+      .filter(({ ref, data }) => data && (ref.id === leadId || data.partOf?.registrationId === leadId))
+      .map(({ ref, data }) => ({ ref, data: data! }))
+      .filter(({ data }) => !ENDED_STATUSES.includes(data.status))
+    const source = group.find(({ ref, data }) => ref.id === registrationId && data.status === 'confirmed' && data.finalInvoice)
+    if (!source) throw new HttpsError('failed-precondition', "Approve this runner's balance first, then apply it to the others.")
+    const covered = group.filter(({ data }) => data.finalInvoice && BALANCE_DUE_STATUSES.includes(data.status))
+    const waiting =
+      group.filter(({ data }) => data.status !== 'confirmed').length - covered.length + runners.filter((r) => !r.userId).length
+
+    const { proofOfPaymentUrls, depositProofUrls, proofSubmittedAt, paymentReference } = source.data
+    const balanceProofs = ((proofOfPaymentUrls ?? []) as string[]).filter((url) => !(depositProofUrls ?? []).includes(url))
+    for (const { ref, data } of covered) {
+      const now = new Date()
+      transaction.update(ref, {
+        status: 'confirmed',
+        proofOfPaymentUrls: [...new Set([...balanceProofs, ...(data.status === 'payment_submitted' ? (data.proofOfPaymentUrls ?? []) : [])])],
+        proofSubmittedAt: proofSubmittedAt ?? null,
+        paymentReference: paymentReference ?? '',
+        ...(data.status === 'final_invoiced' && !data.finalTermsAcceptedAt ? { finalTermsAcceptedAt: now } : {}),
+        ...(data.transferTermsAcceptedAt === null ? { transferTermsAcceptedAt: now } : {}),
+        adminNote: null,
+        updatedAt: now,
+      })
+    }
+    return { source, covered, waiting }
+  })
+
+  const payer = source.ref.id === leadId ? 'Runner 1' : `Runner ${source.data.partOf.runner}`
+  const marathon = (await db.collection('marathons').doc(lead.marathonId).get()).data()
+  await Promise.all(covered.map(({ ref, data }) => logBookingEvent(ref.id, data, `Balance covered by ${payer}'s payment`, marathon?.title)))
+  return { covered: covered.map(({ ref }) => ref.id), waiting, sourceId: source.ref.id }
+}
+
+export const applySharedDeposit = onCall<{ registrationId: string; balance?: boolean }>(
   { enforceAppCheck },
-  withSentry(async (request: CallableRequest<{ registrationId: string }>) => {
+  withSentry(async (request: CallableRequest<{ registrationId: string; balance?: boolean }>) => {
     const actorId = await requireAdmin(request)
-    const { covered, waiting, sourceId } = await applyDepositToPackage(String(request.data.registrationId))
+    const registrationId = String(request.data.registrationId)
+    const { covered, waiting, sourceId } = request.data.balance
+      ? await applyBalanceToPackage(registrationId)
+      : await applyDepositToPackage(registrationId)
     await Promise.all(
       covered.map((targetId) =>
         logAuditEntry({

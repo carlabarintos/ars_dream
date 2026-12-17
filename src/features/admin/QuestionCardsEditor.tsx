@@ -1,4 +1,4 @@
-import { useState, type ComponentType } from 'react'
+import { useRef, useState, type ComponentType } from 'react'
 import { toast } from 'sonner'
 import {
   AlignLeftIcon,
@@ -13,6 +13,7 @@ import {
   EyeIcon,
   HashIcon,
   HeadingIcon,
+  ImageIcon,
   PencilIcon,
   PlusIcon,
   SeparatorHorizontalIcon,
@@ -30,9 +31,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { cn } from '@/lib/utils'
 import type { MarathonQuestion, QuestionType } from '@/types'
 
+import { uploadMarathonBanner } from '@/features/marathons/api'
 import { QuestionField } from '@/features/registrations/QuestionField'
 import {
   isChoiceQuestion,
+  getBannerUrl,
   isContentOnly,
   isQuestionAnswered,
   QUESTION_TYPE_LABELS,
@@ -40,6 +43,7 @@ import {
 } from '@/features/registrations/registration-flow'
 import { htmlToText, textToHtml } from '@/lib/safe-html'
 
+import { FileUploadButton } from './FileUploadButton'
 import { RichTextEditor } from './RichTextEditor'
 
 const TYPE_ICONS: Record<QuestionType, ComponentType<{ className?: string }>> = {
@@ -53,6 +57,7 @@ const TYPE_ICONS: Record<QuestionType, ComponentType<{ className?: string }>> = 
   date: CalendarIcon,
   section: SeparatorHorizontalIcon,
   info: HeadingIcon,
+  banner: ImageIcon,
 }
 
 /** One-click options for an acknowledgement checkbox, e.g. under a block of terms. */
@@ -71,9 +76,11 @@ export function cleanQuestions(questions: MarathonQuestion[]): MarathonQuestion[
   return questions
     .map((q) => ({ ...q, description: q.description && htmlToText(q.description) ? q.description : '' }))
     // An untitled section still breaks the page, and an untitled text block may be all description.
-    .filter((q) => q.type === 'section' || q.label.trim() || (q.type === 'info' && q.description))
-    .map(({ options, description, labelHtml, ...q }) => ({
+    .filter((q) => q.type === 'section' || q.label.trim() || (q.type === 'info' && q.description) || (q.type === 'banner' && q.imageUrl))
+    .map(({ options, description, labelHtml, imageUrl, color, ...q }) => ({
       ...q,
+      ...(imageUrl ? { imageUrl } : {}),
+      ...(color ? { color } : {}),
       label: q.label.trim(),
       required: !isContentOnly(q.type) && q.required,
       ...(labelHtml && q.label.trim() ? { labelHtml } : {}),
@@ -122,8 +129,11 @@ export function QuestionCardsEditor({
     else setPreviewPage(pageIndex + 1)
   }
 
+  // An image upload finishes after other edits may have landed, so patch the latest list, not the one it started from.
+  const latest = useRef(questions)
+  latest.current = questions
   const update = (id: string, patch: Partial<MarathonQuestion>) =>
-    onChange(questions.map((q) => (q.id === id ? { ...q, ...patch } : q)))
+    onChange(latest.current.map((q) => (q.id === id ? { ...q, ...patch } : q)))
 
   function insertAfter(index: number, question: MarathonQuestion) {
     onChange([...questions.slice(0, index + 1), question, ...questions.slice(index + 1)])
@@ -144,11 +154,35 @@ export function QuestionCardsEditor({
   }
 
   const activeIndex = questions.findIndex((q) => q.id === activeId)
+  const banner = questions.find((q) => q.type === 'banner')
+
+  // Kept as the list's first item, so it travels with the questionnaire (templates, named groups) like any other item.
+  function setBanner(imageUrl: string | null) {
+    const rest = latest.current.filter((q) => q.type !== 'banner')
+    onChange(imageUrl ? [{ id: banner?.id ?? crypto.randomUUID(), label: '', type: 'banner', required: false, imageUrl }, ...rest] : rest)
+  }
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex justify-end">
+      <div className="flex flex-wrap items-center gap-2">
+        {banner?.imageUrl && <img src={banner.imageUrl} alt="" className="h-10 rounded-md border border-border object-cover" />}
+        <FileUploadButton
+          type="button"
+          variant="outline"
+          size="sm"
+          accept="image/*"
+          onFiles={async ([file]) => setBanner(await uploadMarathonBanner(file))}
+        >
+          <ImageIcon className="size-3.5" />
+          {banner ? 'Replace banner' : 'Add banner'}
+        </FileUploadButton>
+        {banner && (
+          <Button type="button" variant="ghost" size="sm" onClick={() => setBanner(null)}>
+            Remove banner
+          </Button>
+        )}
         <Button
+          className="ml-auto"
           type="button"
           variant="ghost"
           size="sm"
@@ -170,6 +204,7 @@ export function QuestionCardsEditor({
               <p className="font-display text-2xl leading-none tracking-wide">{heading?.trim() || 'Marathon title'}</p>
               <p className="text-muted-foreground text-sm">{title?.trim() || 'Questionnaire'}</p>
             </div>
+            {getBannerUrl(questions) && <img src={getBannerUrl(questions)} alt="" className="w-full rounded-lg border border-border" />}
             {previewPages.length > 1 && (
               <p className="text-muted-foreground text-xs">
                 Page {pageIndex + 1} of {previewPages.length}
@@ -204,13 +239,14 @@ export function QuestionCardsEditor({
         </div>
       ) : (
         <>
-          {questions.length === 0 && (
+          {questions.every((q) => q.type === 'banner') && (
             <p className="text-muted-foreground rounded-md border border-dashed border-border p-3 text-center text-xs">
               No questions yet.
             </p>
           )}
 
           {questions.map((question, index) => {
+            if (question.type === 'banner') return null
             const Icon = TYPE_ICONS[question.type]
             if (isContentOnly(question.type) && question.id !== activeId) {
               const isSection = question.type === 'section'
@@ -223,6 +259,7 @@ export function QuestionCardsEditor({
                     'hover:border-primary/50 flex items-center gap-3 rounded-md border border-border p-3 text-left text-sm transition-colors',
                     isSection ? 'bg-primary/10 mt-3' : 'bg-background',
                   )}
+                  style={question.color ? { borderLeft: `4px solid ${question.color}` } : undefined}
                 >
                   <Icon className="text-muted-foreground size-4 shrink-0" />
                   <span className="flex-1 font-semibold">
@@ -241,6 +278,7 @@ export function QuestionCardsEditor({
                   type="button"
                   onClick={() => setActiveId(question.id)}
                   className="bg-background hover:border-primary/50 flex items-start gap-3 rounded-md border border-border p-3 text-left text-sm transition-colors"
+                  style={question.color ? { borderLeft: `4px solid ${question.color}` } : undefined}
                 >
                   <Icon className="text-muted-foreground mt-0.5 size-4 shrink-0" />
                   <span className="flex-1 whitespace-pre-line">
@@ -365,8 +403,43 @@ export function QuestionCardsEditor({
                   <p className="text-muted-foreground text-xs">The runner picks Yes or No.</p>
                 ) : null}
 
+                <div className="flex flex-wrap items-center gap-2">
+                  {question.imageUrl && (
+                    <img src={question.imageUrl} alt="" className="h-12 rounded-md border border-border object-cover" />
+                  )}
+                  <FileUploadButton
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    accept="image/*"
+                    onFiles={async ([file]) => update(question.id, { imageUrl: await uploadMarathonBanner(file) })}
+                  >
+                    <ImageIcon className="size-3.5" />
+                    {question.imageUrl ? 'Replace image' : 'Add image'}
+                  </FileUploadButton>
+                  {question.imageUrl && (
+                    <Button type="button" variant="ghost" size="sm" onClick={() => update(question.id, { imageUrl: '' })}>
+                      Remove image
+                    </Button>
+                  )}
+                  <label className="text-muted-foreground ml-auto flex items-center gap-2 text-xs">
+                    Colour
+                    <input
+                      type="color"
+                      className="size-8 cursor-pointer rounded border border-border bg-transparent"
+                      value={question.color || '#141a26'}
+                      onChange={(e) => update(question.id, { color: e.target.value })}
+                    />
+                  </label>
+                  {question.color && (
+                    <Button type="button" variant="ghost" size="sm" onClick={() => update(question.id, { color: '' })}>
+                      Reset
+                    </Button>
+                  )}
+                </div>
+
                 <div className="flex flex-wrap items-center justify-end gap-1 border-t border-border pt-2">
-                  <Button type="button" variant="ghost" size="icon" disabled={index === 0} onClick={() => move(index, -1)} aria-label="Move up">
+                  <Button type="button" variant="ghost" size="icon" disabled={index === 0 || questions[index - 1].type === 'banner'} onClick={() => move(index, -1)} aria-label="Move up">
                     <ArrowUpIcon className="size-4" />
                   </Button>
                   <Button

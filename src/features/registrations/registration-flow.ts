@@ -77,15 +77,17 @@ export function isOnSharedPackage(registration: Registration) {
   return !!registration.partOf || !!registration.companions?.some((runner) => runner.email)
 }
 
-/** What an admin is told after applying one runner's deposit to the others. */
-export function sharedDepositMessage({ covered, waiting }: { covered: number; waiting: number }) {
+/** What an admin is told after applying one runner's deposit (or `balance`) to the others. */
+export function sharedDepositMessage({ covered, waiting }: { covered: number; waiting: number }, balance = false) {
+  const kind = balance ? 'Balance' : 'Deposit'
   const done =
     covered > 0
-      ? `Deposit marked paid for ${covered === 1 ? 'the other runner' : `${covered} other runners`}.`
-      : 'No other runner was ready for this deposit.'
-  return waiting > 0
-    ? `${done} ${waiting === 1 ? 'One runner has' : `${waiting} runners have`}n't joined yet (settled automatically when they do) or ${waiting === 1 ? 'has' : 'have'} their own proof under review: review any proof as usual.`
-    : done
+      ? `${kind} marked paid for ${covered === 1 ? 'the other runner' : `${covered} other runners`}.`
+      : `No other runner was ready for this ${kind.toLowerCase()}.`
+  if (waiting === 0) return done
+  return balance
+    ? `${done} ${waiting === 1 ? 'One runner has' : `${waiting} runners have`} no final invoice yet: send it and review their payment as usual.`
+    : `${done} ${waiting === 1 ? 'One runner has' : `${waiting} runners have`}n't joined yet (settled automatically when they do).`
 }
 
 /** Whether this registration is paying its balance against the final invoice rather than its deposit. */
@@ -232,22 +234,25 @@ export const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
   date: 'Date',
   section: 'Section',
   info: 'Title & text',
+  banner: 'Banner',
 }
 
 /** Items that only show text and never take an answer. */
-export const isContentOnly = (type: QuestionType) => type === 'section' || type === 'info'
+export const isContentOnly = (type: QuestionType) => type === 'section' || type === 'info' || type === 'banner'
 
 export const isChoiceQuestion = (type: QuestionType) => type === 'radio' || type === 'checkboxes' || type === 'dropdown'
 
-/** A questionnaire's pages: each 'section' item starts a new one, as its heading. */
+/** A questionnaire's pages: each 'section' item starts a new one, as its heading. The banner sits above every page, so it's on none of them. */
 export function splitIntoPages(questions: MarathonQuestion[]) {
   const pages: MarathonQuestion[][] = [[]]
-  for (const question of questions) {
+  for (const question of questions.filter((q) => q.type !== 'banner')) {
     if (question.type === 'section' && pages[pages.length - 1].length > 0) pages.push([])
     pages[pages.length - 1].push(question)
   }
   return pages
 }
+
+export const getBannerUrl = (questions: MarathonQuestion[]) => questions.find((q) => q.type === 'banner')?.imageUrl
 
 export const DEFAULT_QUESTIONNAIRE_NAME = 'Questionnaire'
 

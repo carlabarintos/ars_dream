@@ -632,14 +632,17 @@ export async function rejectPayment(registrationId: string, adminNote: string) {
   await confirmPaymentCallable({ registrationId, decision: 'rejected', adminNote })
 }
 
-const applySharedDepositCallable = httpsCallable<{ registrationId: string }, { covered: number; waiting: number }>(
+const applySharedDepositCallable = httpsCallable<{ registrationId: string; balance?: boolean }, { covered: number; waiting: number }>(
   functions,
   'applySharedDeposit',
 )
 
-/** Admin-only: one runner paid for everyone on the package, so settle the others' deposits from it. Works from any of their bookings. */
-export async function applySharedDeposit(registrationId: string) {
-  const result = await applySharedDepositCallable({ registrationId })
+/**
+ * Admin-only: one runner paid for everyone on the package, so settle the others' deposits from it. Works from any of their bookings.
+ * With `balance`, from the booking whose balance was just approved: confirms the others' final invoices, recording their T&C as agreed.
+ */
+export async function applySharedDeposit(registrationId: string, balance = false) {
+  const result = await applySharedDepositCallable({ registrationId, balance })
   return result.data
 }
 

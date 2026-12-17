@@ -16,13 +16,18 @@ interface QuestionFieldProps {
 
 /** One questionnaire item as the registrant fills it in, on its own card. Also used for the admin builder's preview. */
 export function QuestionField(props: QuestionFieldProps) {
+  const { type, color, imageUrl, label } = props.question
+  const isContent = type === 'section' || type === 'info'
   return (
     <div
       className={cn(
-        'bg-card rounded-lg border border-border p-4 shadow-xs',
-        props.question.type === 'section' && 'border-t-primary border-t-4',
+        'bg-card overflow-hidden rounded-lg border border-border p-4 shadow-xs',
+        (type === 'section' || color) && 'border-t-primary border-t-4',
       )}
+      // A light tint (hex + ~8% alpha) keeps the text readable in light and dark themes.
+      style={color ? { borderTopColor: color, ...(isContent ? { backgroundColor: `${color}14` } : {}) } : undefined}
     >
+      {imageUrl && <img src={imageUrl} alt={label} className="-mx-4 -mt-4 mb-3 block h-auto w-[calc(100%+2rem)] max-w-none" />}
       <QuestionFieldBody {...props} />
     </div>
   )

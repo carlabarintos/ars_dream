@@ -94,9 +94,11 @@ export function PaymentProofsDialog({
           : 'Deposit confirmed — slot locked. Next: agree add-ons and send the final invoice.',
       )
       if (coversOthers) {
-        await applySharedDeposit(registration.id)
-          .then((result) => toast.success(sharedDepositMessage(result)))
-          .catch((error) => toast.error(`Deposit approved, but not applied to the other runner: ${error.message}`))
+        await applySharedDeposit(registration.id, isBalance)
+          .then((result) => toast.success(sharedDepositMessage(result, isBalance)))
+          .catch((error) =>
+            toast.error(`${isBalance ? 'Balance' : 'Deposit'} approved, but not applied to the other runner: ${error.message}`),
+          )
       }
       onClose()
     } catch (error) {
@@ -156,11 +158,13 @@ export function PaymentProofsDialog({
             {!review && <ApprovedReferences registration={registration} />}
           </div>
         )}
-        {review && !rejecting && !isBalance && isOnSharedPackage(registration) && (
+        {review && !rejecting && isOnSharedPackage(registration) && (
           <div className="flex items-center gap-2">
             <Checkbox id="covers-others" checked={coversOthers} onCheckedChange={(v) => setCoversOthers(v === true)} />
             <Label htmlFor="covers-others" className="text-sm font-normal">
-              This payment also covers the deposit of every other runner on this package
+              {isBalance
+                ? "This payment also covers the balance of every other runner on this package (records their T&C as agreed if they haven't accepted in the app)"
+                : 'This payment also covers the deposit of every other runner on this package'}
             </Label>
           </div>
         )}

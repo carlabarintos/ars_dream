@@ -38,6 +38,7 @@ import {
   getFinalInvoiceBalance,
   getOfferedPackages,
   describePartOf,
+  getBannerUrl,
   getNextQuestionnaire,
   getNextRunner,
   getPendingActionStep,
@@ -632,6 +633,9 @@ export function RegistrationWizard({
                 <ChevronLeftIcon />
                 All questionnaires
               </Button>
+            )}
+            {getBannerUrl(activeItems) && (
+              <img src={getBannerUrl(activeItems)} alt="" className="w-full rounded-lg border border-border" />
             )}
             {pages.length > 1 && (
               <p className="text-muted-foreground text-xs">

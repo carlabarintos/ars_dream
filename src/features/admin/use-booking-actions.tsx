@@ -235,10 +235,17 @@ export function useBookingActions(
     if (reference === null) return
     await recordPaymentByAdmin(registration, files, reference.trim())
     toast.success(`${kind === 'deposit' ? 'Deposit' : 'Balance'} slip uploaded and approved.`)
-    if (kind === 'deposit' && isOnSharedPackage(registration) && confirm('Does this payment cover the other runners on this package too?')) {
-      await applySharedDeposit(registration.id)
-        .then((result) => toast.success(sharedDepositMessage(result)))
-        .catch((error) => toast.error(`Deposit approved, but not applied to the other runner: ${error.message}`))
+    if (
+      isOnSharedPackage(registration) &&
+      confirm(
+        kind === 'deposit'
+          ? 'Does this payment cover the other runners on this package too?'
+          : "Does this payment cover the other runners' balances too? OK also records their T&C as agreed if they haven't accepted in the app.",
+      )
+    ) {
+      await applySharedDeposit(registration.id, kind === 'balance')
+        .then((result) => toast.success(sharedDepositMessage(result, kind === 'balance')))
+        .catch((error) => toast.error(`${kind === 'deposit' ? 'Deposit' : 'Balance'} approved, but not applied to the other runner: ${error.message}`))
     }
   }
 
