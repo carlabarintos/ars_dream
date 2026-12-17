@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { CheckCircle2Icon, ChevronLeftIcon, ChevronRightIcon, DownloadIcon, X } from 'lucide-react'
 import { toast } from 'sonner'
@@ -32,7 +32,7 @@ import {
 } from './api'
 import { BookingDocumentFrame, UploadedFileButton } from './BookingDocumentDialog'
 import { ExtraPassports } from './ExtraPassports'
-import { QuestionField } from './QuestionField'
+import { focusQuestion, QuestionField } from './QuestionField'
 import { getBookingDocuments, downloadBookingDocument } from './booking-documents'
 import {
   getFinalInvoiceBalance,
@@ -131,6 +131,23 @@ export function RegistrationWizard({
   const pages = splitIntoPages(activeItems)
   const [page, setPage] = useState(0)
   const pageItems = pages[page] ?? []
+  const questionnaireTop = useRef<HTMLDivElement>(null)
+  const pendingFocus = useRef<string | null>(null)
+
+  // A new page starts at the top, unless it was opened to show a required item left blank.
+  useEffect(() => {
+    if (pendingFocus.current) focusQuestion(pendingFocus.current)
+    else questionnaireTop.current?.closest('[role="dialog"]')?.scrollTo({ top: 0 })
+    pendingFocus.current = null
+  }, [page])
+
+  function showMissing(id: string) {
+    const target = pages.findIndex((items) => items.some((item) => item.id === id))
+    toast.error('Please complete all required items.')
+    if (target === page || target < 0) return focusQuestion(id)
+    pendingFocus.current = id
+    setPage(target)
+  }
   const [deferTerms, setDeferTerms] = useState(false)
   const pendingStep = getPendingActionStep(registration, marathon, { deferTerms })
   const canDeferTerms = getPendingActionStep(registration, marathon, { deferTerms: true }) !== 'transfer_terms'
@@ -223,21 +240,16 @@ export function RegistrationWizard({
   }
 
   function goToPage(next: number) {
-    if (next > page && pageItems.some((item) => item.required && !isLocked(item.id) && !isQuestionAnswered(item, answerValues[item.id]))) {
-      toast.error('Please complete all required items.')
-      return
-    }
+    const missing = next > page && pageItems.find((item) => item.required && !isLocked(item.id) && !isQuestionAnswered(item, answerValues[item.id]))
+    if (missing) return showMissing(missing.id)
     setPage(next)
   }
 
   async function handleSubmitAnswers() {
-    const missingRequired = activeItems.some(
+    const missingRequired = activeItems.find(
       (item) => item.required && !isQuestionAnswered(item, answerValues[item.id]),
     )
-    if (missingRequired) {
-      toast.error('Please complete all required items.')
-      return
-    }
+    if (missingRequired) return showMissing(missingRequired.id)
     const answers: QuestionAnswer[] = [
       ...lockedAnswers,
       ...activeItems
@@ -619,7 +631,7 @@ export function RegistrationWizard({
         )}
 
         {step === 'questionnaire' && openQuestionnaire != null && (
-          <div className="flex flex-col gap-4">
+          <div ref={questionnaireTop} className="flex flex-col gap-4">
             {questionnaires.length > 1 && (
               <Button
                 variant="link"

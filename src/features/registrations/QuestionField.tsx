@@ -14,12 +14,20 @@ interface QuestionFieldProps {
   disabled?: boolean
 }
 
+/** Scrolls a question's card into view and focuses its first input, e.g. a required item left blank. */
+export function focusQuestion(id: string) {
+  const card = document.querySelector<HTMLElement>(`[data-question-id="${CSS.escape(id)}"]`)
+  card?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  card?.querySelector<HTMLElement>('input, textarea, button')?.focus({ preventScroll: true })
+}
+
 /** One questionnaire item as the registrant fills it in, on its own card. Also used for the admin builder's preview. */
 export function QuestionField(props: QuestionFieldProps) {
   const { type, color, imageUrl, label } = props.question
   const isContent = type === 'section' || type === 'info'
   return (
     <div
+      data-question-id={props.question.id}
       className={cn(
         'bg-card overflow-hidden rounded-lg border border-border p-4 shadow-xs',
         (type === 'section' || color) && 'border-t-primary border-t-4',
