@@ -71,6 +71,7 @@ export function EditRunnersDialog({
             value={row}
             leadEmail={leadEmail}
             hint={null}
+            searchUsers={editedBy === 'admin'}
             onChange={(email) => setRows((current) => current.map((r, j) => (j === i ? { name: '', email } : r)))}
           />
         ))}

@@ -20,6 +20,7 @@ import { cn, formatPackagePrice } from '@/lib/utils'
 import { formatTransferParty, type Marathon, type QuestionAnswer, type Registration } from '@/types'
 
 import { useAuthStore } from '@/features/auth/auth-store'
+import { formatUserName, useAllUsers } from '@/features/auth/use-user-profiles'
 
 import {
   acceptTransferTerms,
@@ -895,6 +896,7 @@ export function CompanionFields({
   leadEmail,
   onChange,
   hint = "We'll email them about their place, with a sign-up invite if they're new. They'll have their own invoices, T&C and passport steps.",
+  searchUsers = false,
 }: {
   runner: number
   value: { email: string } | undefined
@@ -902,15 +904,18 @@ export function CompanionFields({
   leadEmail?: string | null
   onChange: (email: string) => void
   hint?: string | null
+  /** Admin only (reads every user profile): suggest accounts matching the typed name or email. */
+  searchUsers?: boolean
 }) {
+  const query = value?.email.trim() ?? ''
   return (
     <div className="flex flex-col gap-2 rounded-md border border-border p-3">
       <p className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">Runner {runner + 1}</p>
       {hint && <p className="text-muted-foreground text-xs">{hint}</p>}
       <Input
         aria-label={`Runner ${runner + 1} email`}
-        type="email"
-        placeholder="Email"
+        type={searchUsers ? 'text' : 'email'}
+        placeholder={searchUsers ? 'Search name or email' : 'Email'}
         value={value?.email ?? ''}
         onChange={(e) => onChange(e.target.value)}
         maxLength={200}
@@ -920,6 +925,28 @@ export function CompanionFields({
           That's the account holder's email. Enter Runner {runner + 1}'s own email.
         </p>
       )}
+      {searchUsers && query.length >= 2 && <UserSuggestions query={query} onPick={onChange} />}
     </div>
+  )
+}
+
+function UserSuggestions({ query, onPick }: { query: string; onPick: (email: string) => void }) {
+  const { profiles } = useAllUsers()
+  const q = query.toLowerCase()
+  if (profiles.some((p) => p.email?.toLowerCase() === q)) return null
+  const matches = profiles
+    .filter((p) => p.email && (p.email.toLowerCase().includes(q) || formatUserName(p).toLowerCase().includes(q)))
+    .slice(0, 5)
+  if (!matches.length) return null
+  return (
+    <ul className="flex flex-col rounded-md border border-border text-sm">
+      {matches.map((p) => (
+        <li key={p.email}>
+          <button type="button" className="hover:bg-muted w-full px-3 py-1.5 text-left" onClick={() => onPick(p.email!)}>
+            {formatUserName(p)} <span className="text-muted-foreground">{p.email}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
   )
 }

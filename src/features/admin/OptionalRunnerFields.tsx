@@ -26,6 +26,7 @@ export function OptionalRunnerFields({
           value={rows[i]}
           leadEmail={leadEmail}
           hint={null}
+          searchUsers
           onChange={(email) => {
             const next = Array.from({ length: Math.max(rows.length, i + 1) }, (_, j) => rows[j] ?? { name: '', email: '' })
             next[i] = { name: '', email }
