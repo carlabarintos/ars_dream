@@ -53,7 +53,8 @@ export const scanPassport = onCall<{ registrationId: string; path: string }>(
   }),
 )
 
-// Admin, Queue Review: scans every confirmed runner's passport photo that has no details saved yet
+// Admin, Queue Review: scans the passport photo of every booking that isn't cancelled (photos only
+// come in after the deposit) and has no details saved yet
 // (e.g. uploaded before scanning existed). Only reads whose check digits pass are saved; the rest
 // are left for an admin to type in. Details already saved, scanned or typed, are never touched.
 export const scanConfirmedPassports = onCall<{ marathonId: string }>(
@@ -63,11 +64,10 @@ export const scanConfirmedPassports = onCall<{ marathonId: string }>(
     const snapshot = await db
       .collection('registrations')
       .where('marathonId', '==', request.data.marathonId)
-      .where('status', '==', 'confirmed')
       .get()
     const todo = snapshot.docs.filter((doc) => {
-      const { passportPhotoUrl, passportScan } = doc.data()
-      return passportPhotoUrl && (!passportScan || passportScan.failed)
+      const { passportPhotoUrl, passportScan, status } = doc.data()
+      return passportPhotoUrl && status !== 'cancelled' && status !== 'rejected' && (!passportScan || passportScan.failed)
     })
 
     let read = 0

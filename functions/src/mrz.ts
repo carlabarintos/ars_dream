@@ -32,30 +32,37 @@ export function parseMrz(text: string): MrzPassport | null {
   for (let i = 0; i < lines.length - 1; i++) {
     const line1 = lines[i]
     if (!line1.startsWith('P') || !line1.includes('<<') || line1.length < 30) continue
-    const line2 = lines[i + 1].padEnd(44, '<')
-    if (line2.length !== 44) continue
-
-    const number = line2.slice(0, 9)
-    const birth = digits(line2.slice(13, 19))
-    const expiry = digits(line2.slice(21, 27))
-    if (
-      checkDigit(number) !== digits(line2[9]) ||
-      checkDigit(birth) !== digits(line2[19]) ||
-      checkDigit(expiry) !== digits(line2[27])
-    )
-      continue
-
-    const [surname, given = ''] = line1.padEnd(44, '<').slice(5).split('<<')
-    const thisYear = new Date().getFullYear() % 100
-    return {
-      number: number.replace(/</g, ''),
-      surname: surname.replace(/</g, ' ').trim(),
-      givenNames: given.replace(/</g, ' ').trim(),
-      nationality: line2.slice(10, 13).replace(/</g, ''),
-      birthDate: isoDate(birth, (yy) => (yy > thisYear ? 19 : 20)),
-      expiryDate: isoDate(expiry, () => 20),
-      sex: line2[20] === '<' ? '' : line2[20],
+    // OCR can add or drop '<' fillers and put stray text between the lines; only the first 28 characters
+    // are read and the check digits guard them, so try the next few lines of any plausible length.
+    for (const next of lines.slice(i + 1, i + 4)) {
+      if (next.length < 28) continue
+      const passport = parseLine2(line1, next.slice(0, 44).padEnd(44, '<'))
+      if (passport) return passport
     }
   }
   return null
+}
+
+function parseLine2(line1: string, line2: string): MrzPassport | null {
+  const number = line2.slice(0, 9)
+  const birth = digits(line2.slice(13, 19))
+  const expiry = digits(line2.slice(21, 27))
+  if (
+    checkDigit(number) !== digits(line2[9]) ||
+    checkDigit(birth) !== digits(line2[19]) ||
+    checkDigit(expiry) !== digits(line2[27])
+  )
+    return null
+
+  const [surname, given = ''] = line1.padEnd(44, '<').slice(5).split('<<')
+  const thisYear = new Date().getFullYear() % 100
+  return {
+    number: number.replace(/</g, ''),
+    surname: surname.replace(/</g, ' ').trim(),
+    givenNames: given.replace(/</g, ' ').trim(),
+    nationality: line2.slice(10, 13).replace(/</g, ''),
+    birthDate: isoDate(birth, (yy) => (yy > thisYear ? 19 : 20)),
+    expiryDate: isoDate(expiry, () => 20),
+    sex: line2[20] === '<' ? '' : line2[20],
+  }
 }

@@ -123,7 +123,7 @@ export function QueueReviewPage() {
     setIsScanning(true)
     try {
       const { scanned, read } = await scanConfirmedPassports(id)
-      if (scanned === 0) toast.success('Every confirmed runner with a passport photo already has their details saved.')
+      if (scanned === 0) toast.success('Every runner with a passport photo already has their details saved.')
       else if (read === scanned) toast.success(`Read ${read} passport${read === 1 ? '' : 's'}.`)
       else toast.warning(`Read ${read} of ${scanned} passports. Enter the rest by hand in each runner's Booking Detail.`)
     } catch (error) {
