@@ -28,11 +28,14 @@ import {
   submitFinalPayment,
   submitPassportPhoto,
   submitProofOfPayment,
+  uploadPassportPhoto,
+  type UploadedPassport,
   submitQuestionnaireAnswers,
   submitTermsAndConditions,
 } from './api'
 import { BookingDocumentFrame, UploadedFileButton } from './BookingDocumentDialog'
 import { ExtraPassports } from './ExtraPassports'
+import { ConfirmPassportDialog } from './PassportDetails'
 import { focusQuestion, QuestionField } from './QuestionField'
 import { getBookingDocuments, downloadBookingDocument } from './booking-documents'
 import {
@@ -71,6 +74,7 @@ export function RegistrationWizard({
   const profile = useAuthStore((state) => state.profile)
   const [files, setFiles] = useState<File[]>([])
   const [passportFile, setPassportFile] = useState<File | null>(null)
+  const [uploadedPassport, setUploadedPassport] = useState<UploadedPassport | null>(null)
   const runners = getRunners(registration, marathon)
   // Which runner the passport/questionnaire step is for — the lead fills in every runner on a multi-runner package.
   const [runner, setRunner] = useState(() =>
@@ -296,16 +300,27 @@ export function RegistrationWizard({
     !needsRunnerContact ||
     (!!runnerContact?.name.trim() && isValidEmail(runnerContact.email) && !isLeadEmail(runnerContact.email, profile?.email))
 
-  async function handleSubmitPassport() {
+  async function handleUploadPassport() {
     if (!passportFile || !runnerContactValid) return
     setIsSubmitting(true)
+    try {
+      setUploadedPassport(await uploadPassportPhoto(registration, passportFile))
+    } catch (error) {
+      toast.error(getFriendlyErrorMessage(error, 'payment'))
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  async function handleSavePassport(photo: UploadedPassport) {
     try {
       await submitPassportPhoto(
         registration,
         runner,
-        passportFile,
+        photo,
         needsRunnerContact ? { name: runnerContact!.name.trim(), email: runnerContact!.email.trim() } : {},
       )
+      setUploadedPassport(null)
       const nextRunner = runners.findIndex((r, i) => i > runner && !r.passportPhotoUrl)
       if (nextRunner !== -1) {
         toast.success(`Passport uploaded. Next: Runner ${nextRunner + 1}.`)
@@ -323,8 +338,6 @@ export function RegistrationWizard({
       onClose()
     } catch (error) {
       toast.error(getFriendlyErrorMessage(error, 'payment'))
-    } finally {
-      setIsSubmitting(false)
     }
   }
 
@@ -591,10 +604,16 @@ export function RegistrationWizard({
               <Button variant="outline" onClick={onClose}>
                 Cancel
               </Button>
-              <Button disabled={!passportFile || !runnerContactValid} loading={isSubmitting} onClick={handleSubmitPassport}>
+              <Button disabled={!passportFile || !runnerContactValid} loading={isSubmitting} onClick={handleUploadPassport}>
                 Upload Passport
               </Button>
             </DialogFooter>
+            <ConfirmPassportDialog
+              photo={uploadedPassport}
+              marathon={marathon}
+              onClose={() => setUploadedPassport(null)}
+              onConfirm={handleSavePassport}
+            />
           </div>
         )}
 

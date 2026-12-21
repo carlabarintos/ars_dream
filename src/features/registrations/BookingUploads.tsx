@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { PaperclipIcon, UploadIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -7,9 +7,10 @@ import { FileUploadButton } from '@/features/admin/FileUploadButton'
 import { cn } from '@/lib/utils'
 import type { Marathon, Registration } from '@/types'
 
-import { addProofOfPayment, submitPassportPhoto } from './api'
+import { addProofOfPayment, submitPassportPhoto, uploadPassportPhoto, type UploadedPassport } from './api'
 import { UploadedFileThumb } from './BookingDocumentDialog'
 import { ExtraPassports } from './ExtraPassports'
+import { ConfirmPassportDialog, PassportDetailsEditor } from './PassportDetails'
 import {
   getLabelledPaymentProofs,
   getPendingActionStep,
@@ -31,6 +32,7 @@ export function BookingUploads({
   onOpenWizard: () => void
   className?: string
 }) {
+  const [pendingPassport, setPendingPassport] = useState<{ runner: number; photo: UploadedPassport } | null>(null)
   const pendingStep = getPendingActionStep(registration, marathon, { deferTerms: true })
   const paymentDue = pendingStep === 'payment' || pendingStep === 'final_payment'
   // Also while a balance slip is under review, which isPastDeposit leaves out (it drives the pending steps); the rules allow it.
@@ -50,6 +52,16 @@ export function BookingUploads({
 
       {showIds && (
         <UploadGroup title="Passport & IDs">
+          <ConfirmPassportDialog
+            photo={pendingPassport?.photo ?? null}
+            marathon={marathon}
+            onClose={() => setPendingPassport(null)}
+            onConfirm={async (photo) => {
+              await submitPassportPhoto(registration, pendingPassport!.runner, photo)
+              setPendingPassport(null)
+              toast.success('Passport saved.')
+            }}
+          />
           <ExtraPassports
             registration={registration}
             editable={canUploadDocs}
@@ -61,10 +73,7 @@ export function BookingUploads({
                   size="sm"
                   className={runner.passportPhotoUrl ? undefined : 'h-24 w-24 flex-col border-dashed text-xs whitespace-normal'}
                   accept="image/*"
-                  onFiles={async ([file]) => {
-                    await submitPassportPhoto(registration, i, file)
-                    toast.success(runner.passportPhotoUrl ? 'Passport replaced.' : 'Passport uploaded.')
-                  }}
+                  onFiles={async ([file]) => setPendingPassport({ runner: i, photo: await uploadPassportPhoto(registration, file) })}
                 >
                   {runner.passportPhotoUrl ? (
                     'Replace'
@@ -80,6 +89,7 @@ export function BookingUploads({
               return (
                 <div key={i} className="flex flex-col gap-1.5">
                   <UploadedFileThumb url={runner.passportPhotoUrl} label={label} className="h-24" />
+                  {i === 0 && <PassportDetailsEditor registration={registration} marathon={marathon} editable={canUploadDocs} />}
                   {canUploadDocs && upload}
                 </div>
               )

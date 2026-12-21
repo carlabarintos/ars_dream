@@ -113,6 +113,8 @@ export function QuestionnaireResponsesPage() {
         ['', 'Email', profiles[r.userId]?.email ?? ''],
         ['', 'Offer T&C accepted', date(r.termsAcceptedAt)],
         ['', 'Final T&C accepted', date(r.finalTermsAcceptedAt)],
+        ['', 'Passport no.', r.passportScan?.number ?? ''],
+        ['', 'Passport expiry', r.passportScan?.expiryDate ?? ''],
         ...questionnaires.flatMap((questionnaire) =>
           questionnaire.questions
             .filter((q) => !isContentOnly(q.type))

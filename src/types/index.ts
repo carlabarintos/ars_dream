@@ -238,6 +238,25 @@ export interface ExtraPassport {
   url: string
 }
 
+/** Read off the passport photo's MRZ by the scanPassport function; an admin can correct it. */
+export interface PassportScan {
+  /** The photo this was read from: a different `passportPhotoUrl` means a new photo is still being scanned. */
+  photoUrl: string
+  /** Nothing could be read (or the check digits failed): the uploader or an admin types the details in. */
+  failed?: boolean
+  /** Typed or corrected by hand: a later photo upload keeps these instead of scanning again. */
+  manual?: boolean
+  number?: string
+  surname?: string
+  givenNames?: string
+  nationality?: string
+  /** YYYY-MM-DD */
+  birthDate?: string
+  /** YYYY-MM-DD */
+  expiryDate?: string
+  sex?: string
+}
+
 /** One runner's booking details. */
 export interface RunnerDetails {
   /** Runners 2+ only, as `Registration.companions`: entered by the lead or an admin. Their booking is made from this (see RunnerBooking). */
@@ -312,6 +331,8 @@ export interface Registration {
   answers?: QuestionAnswer[]
   /** Photo of the passport bio page, uploaded by the registrant once the deposit is approved — required before the booking counts as complete. */
   passportPhotoUrl?: string
+  /** Server-written from `passportPhotoUrl` (see PassportScan). */
+  passportScan?: PassportScan
   /** Optional extra ID documents (2nd passport, residency card, certificates, companions' passports…), each labelled by `name`, added by the registrant or an admin once the deposit is approved. */
   extraPassports?: ExtraPassport[]
   /** Runners 2+ on a multi-runner package (`MarathonPackage.runnerCount`), named by the lead or an admin. Each gets their own booking (`partOf`). Index 0 is runner 2. */
