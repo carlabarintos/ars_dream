@@ -12,6 +12,7 @@ import { useMarathonRegistrations } from '@/features/registrations/use-registrat
 import type { MarathonQuestion, Registration } from '@/types'
 
 import { downloadTextFile } from './export-import/csv'
+import { buildXlsx } from './export-import/xlsx'
 
 // Questionnaires open once the deposit is approved, so only these can hold answers worth reporting.
 const ANSWERING_STATUSES: Registration['status'][] = [
@@ -99,6 +100,30 @@ export function QuestionnaireResponsesPage() {
     downloadTextFile(`${marathon?.title ?? 'marathon'} responses.csv`, csv, 'text/csv')
   }
 
+  const confirmed = registrations.filter((r) => r.status === 'confirmed')
+
+  /** One tab per questionnaire (e.g. Terms & Conditions), one row per confirmed runner. */
+  async function downloadConfirmedXlsx() {
+    const date = (t: { toDate(): Date } | null | undefined) => t?.toDate().toLocaleString() ?? ''
+    const sheets = questionnaires.map((questionnaire) => {
+      const answered = questionnaire.questions.filter((q) => !isContentOnly(q.type))
+      return {
+        name: questionnaire.name,
+        rows: [
+          ['Name', 'Email', 'Offer T&C accepted', 'Final T&C accepted', ...answered.map((q) => q.label)],
+          ...confirmed.map((r) => [
+            nameOf(r),
+            profiles[r.userId]?.email ?? '',
+            date(r.termsAcceptedAt),
+            date(r.finalTermsAcceptedAt),
+            ...answered.map((q) => answerOf(r, q.id).split('\n').join('; ')),
+          ]),
+        ],
+      }
+    })
+    downloadTextFile(`${marathon?.title ?? 'marathon'} confirmed responses.xlsx`, await buildXlsx(sheets), '')
+  }
+
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -115,6 +140,10 @@ export function QuestionnaireResponsesPage() {
           <Button onClick={downloadCsv} disabled={registrations.length === 0}>
             <DownloadIcon className="size-4" />
             Download CSV
+          </Button>
+          <Button variant="outline" onClick={() => void downloadConfirmedXlsx()} disabled={confirmed.length === 0}>
+            <DownloadIcon className="size-4" />
+            Confirmed (Excel)
           </Button>
         </div>
       </div>
