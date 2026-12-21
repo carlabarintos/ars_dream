@@ -38,7 +38,9 @@ export function linkProblem(registration: Registration, all: Registration[], mar
 
 /** One row per runner, runners sharing a package kept together under one booking number, with a link check per row. */
 export function runnersReportRows(marathon: Marathon, registrations: Registration[], profiles: Record<string, UserProfile | undefined>) {
-  const live = registrations.filter((r) => r.status !== 'cancelled' && r.status !== 'rejected')
+  // Confirmed = deposit approved and not cancelled. Older bookings were invoiced/confirmed before depositPaidAt existed.
+  const depositPaid = (r: Registration) => !!(r.depositPaidAt || r.finalInvoice || r.status === 'confirmed')
+  const live = registrations.filter((r) => depositPaid(r) && r.status !== 'cancelled' && r.status !== 'rejected')
   return [
     HEADER,
     ...groupByPackage(live).flatMap((group, index) =>
@@ -60,7 +62,8 @@ export function runnersReportRows(marathon: Marathon, registrations: Registratio
           r.packageId ? `${getRegistrationTotalAmount(r)}` : '',
           r.credit ? `${r.credit.amount} (${r.credit.label})` : '',
           r.packageId ? `${getDepositDue(r, marathon)}` : '',
-          r.depositPaidAt ? `${r.depositPaidAmount ?? ''}` : '',
+          // Deposits approved before depositPaidAmount existed fall back to the package deposit, as invoices do.
+          `${getDepositDue(r, marathon)}`,
           day(r.depositPaidAt),
           r.finalInvoice ? `${sum(r.finalInvoice.items)}` : '',
           day(r.finalInvoice?.dueDate),
@@ -72,7 +75,6 @@ export function runnersReportRows(marathon: Marathon, registrations: Registratio
           scan?.birthDate ?? '',
           scan?.sex ?? '',
           scan?.expiryDate ?? '',
-          r.passportPhotoUrl ?? '',
         ]
       }),
     ),
