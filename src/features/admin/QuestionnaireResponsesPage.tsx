@@ -102,25 +102,24 @@ export function QuestionnaireResponsesPage() {
 
   const confirmed = registrations.filter((r) => r.status === 'confirmed')
 
-  /** One tab per questionnaire (e.g. Terms & Conditions), one row per confirmed runner. */
+  /** One tab per confirmed runner, listing every questionnaire answer (e.g. their Terms & Conditions). */
   async function downloadConfirmedXlsx() {
     const date = (t: { toDate(): Date } | null | undefined) => t?.toDate().toLocaleString() ?? ''
-    const sheets = questionnaires.map((questionnaire) => {
-      const answered = questionnaire.questions.filter((q) => !isContentOnly(q.type))
-      return {
-        name: questionnaire.name,
-        rows: [
-          ['Name', 'Email', 'Offer T&C accepted', 'Final T&C accepted', ...answered.map((q) => q.label)],
-          ...confirmed.map((r) => [
-            nameOf(r),
-            profiles[r.userId]?.email ?? '',
-            date(r.termsAcceptedAt),
-            date(r.finalTermsAcceptedAt),
-            ...answered.map((q) => answerOf(r, q.id).split('\n').join('; ')),
-          ]),
-        ],
-      }
-    })
+    const sheets = confirmed.map((r) => ({
+      name: nameOf(r),
+      rows: [
+        ['Questionnaire', 'Question', 'Answer'],
+        ['', 'Name', nameOf(r)],
+        ['', 'Email', profiles[r.userId]?.email ?? ''],
+        ['', 'Offer T&C accepted', date(r.termsAcceptedAt)],
+        ['', 'Final T&C accepted', date(r.finalTermsAcceptedAt)],
+        ...questionnaires.flatMap((questionnaire) =>
+          questionnaire.questions
+            .filter((q) => !isContentOnly(q.type))
+            .map((q) => [questionnaire.name, q.label, answerOf(r, q.id).split('\n').join('; ')]),
+        ),
+      ],
+    }))
     downloadTextFile(`${marathon?.title ?? 'marathon'} confirmed responses.xlsx`, await buildXlsx(sheets), '')
   }
 
