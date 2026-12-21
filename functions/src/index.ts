@@ -22,7 +22,7 @@ export { onAnnouncementCreated } from './on-announcement-created.js'
 export { sendGroupEmail } from './send-group-email.js'
 export { flagOverdueRegistrations } from './flag-overdue-registrations.js'
 export { submitReview } from './submit-review.js'
-export { scanPassport } from './scan-passport.js'
+export { scanConfirmedPassports, scanPassport } from './scan-passport.js'
 
 // Kept exported (unlike a plain removal) so the code stays intact, but
 // deploy.yml deliberately excludes this one from its --only functions:... list

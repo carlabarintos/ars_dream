@@ -721,6 +721,16 @@ export async function sendReminder(registrationId: string, text: string) {
   await sendReminderCallable({ registrationId, text })
 }
 
+const scanConfirmedPassportsCallable = httpsCallable<{ marathonId: string }, { scanned: number; read: number }>(
+  functions,
+  'scanConfirmedPassports',
+)
+
+/** Admin-only: reads the details off confirmed runners' passport photos that have none saved (functions/src/scan-passport.ts). */
+export async function scanConfirmedPassports(marathonId: string) {
+  return (await scanConfirmedPassportsCallable({ marathonId })).data
+}
+
 /** Recomputes a marathon's confirmedCount from its actual confirmed registrations — used after a restore, since the counter must never be trusted verbatim from a CSV snapshot (see restore-plan.ts). */
 export async function countConfirmedRegistrations(marathonId: string): Promise<number> {
   const q = query(registrationsRef, where('marathonId', '==', marathonId), where('status', '==', 'confirmed'))

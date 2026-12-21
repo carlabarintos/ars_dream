@@ -5,7 +5,7 @@ import type { Marathon, Registration, RegistrationStatus } from '@/types'
 
 import { hasAllPassports, hasSubmittedBookingDetails, isBookingComplete, isOverdue } from './registration-flow'
 
-const STATUS_CONFIG: Record<RegistrationStatus, { label: string; variant: 'default' | 'secondary' | 'success' | 'warning' | 'destructive' }> = {
+export const STATUS_CONFIG: Record<RegistrationStatus, { label: string; variant: 'default' | 'secondary' | 'success' | 'warning' | 'destructive' }> = {
   queued: { label: 'In Queue', variant: 'secondary' },
   accepted: { label: 'Offered — Action Needed', variant: 'warning' },
   rejected: { label: 'Not Offered', variant: 'destructive' },

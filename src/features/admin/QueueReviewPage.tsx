@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronsUpDown, ChevronUp } from 'lucide-react'
 import { useState } from 'react'
 import { useParams } from 'react-router-dom'
+import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -15,6 +16,7 @@ import {
   getPendingActionStep,
   isOverdue,
 } from '@/features/registrations/registration-flow'
+import { scanConfirmedPassports } from '@/features/registrations/api'
 import { RunnerLinkNote } from '@/features/registrations/RunnerLinkNote'
 import { StatusBadge } from '@/features/registrations/StatusBadge'
 import { useMarathonRegistrations } from '@/features/registrations/use-registrations'
@@ -25,6 +27,7 @@ import type { Marathon, Registration } from '@/types'
 import { BookingProgress } from '@/features/registrations/BookingTimeline'
 import { BulkWaitlistDialog } from './BulkWaitlistDialog'
 import { exportQueueCsv } from './export-import/full-export'
+import { exportRunnersReport } from './export-import/runners-report'
 import { getQueueNumbers } from './queue-numbers'
 import { ImportDialog } from './export-import/ImportDialog'
 import { groupByPackage, samePackage } from './package-rows'
@@ -114,6 +117,21 @@ export function QueueReviewPage() {
   )
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
   const [showCancelled, setShowCancelled] = useState(false)
+  const [isScanning, setIsScanning] = useState(false)
+
+  async function handleScanPassports(id: string) {
+    setIsScanning(true)
+    try {
+      const { scanned, read } = await scanConfirmedPassports(id)
+      if (scanned === 0) toast.success('Every confirmed runner with a passport photo already has their details saved.')
+      else if (read === scanned) toast.success(`Read ${read} passport${read === 1 ? '' : 's'}.`)
+      else toast.warning(`Read ${read} of ${scanned} passports. Enter the rest by hand in each runner's Booking Detail.`)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Something went wrong')
+    } finally {
+      setIsScanning(false)
+    }
+  }
   const [updatedSort, setUpdatedSort] = useState<keyof typeof NEXT_SORT>('none')
   const SortIcon = SORT_ICON[updatedSort]
   const statusFilteredRegistrations = orderedRegistrations.filter(
@@ -158,6 +176,9 @@ export function QueueReviewPage() {
         {marathonId && (
           <div className="flex flex-wrap gap-2">
             <BulkWaitlistDialog marathonId={marathonId} />
+            <Button variant="outline" size="sm" loading={isScanning} onClick={() => void handleScanPassports(marathonId)}>
+              Scan Passports
+            </Button>
             <Button
               variant="outline"
               size="sm"
@@ -165,6 +186,15 @@ export function QueueReviewPage() {
             >
               Export Queue
             </Button>
+            {marathon && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void exportRunnersReport(marathon, orderedRegistrations, profiles)}
+              >
+                Runners Report
+              </Button>
+            )}
             <ImportDialog
               scope={{
                 mode: 'queue',
