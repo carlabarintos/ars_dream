@@ -27,9 +27,33 @@ const readPassport = async (path: string) => parseMrz(await readText((await stor
 /** "passports/abc/123-photo.jpg" from a Firebase Storage download URL. */
 const storagePath = (url: string) => decodeURIComponent(new URL(url).pathname.split('/o/')[1])
 
+/** Reads the photo into the booking's passportScan. Unreadable: saved as failed (never retried), with the
+ * runner's profile name and birthday as a starting point for an admin to finish by hand. True if read. */
+async function scanInto(ref: FirebaseFirestore.DocumentReference, userId: string, photoUrl: string) {
+  const passport = await readPassport(storagePath(photoUrl)).catch((error) => {
+    logger.warn('Passport scan failed', { registrationId: ref.id, error })
+    return null
+  })
+  if (passport) {
+    await ref.update({ passportScan: { ...passport, photoUrl } })
+    return true
+  }
+  const profile = (await db.doc(`users/${userId}`).get()).data()
+  const givenNames = [profile?.firstName, profile?.middleName].filter(Boolean).join(' ')
+  await ref.update({
+    passportScan: {
+      photoUrl,
+      failed: true,
+      ...(profile?.lastName && { surname: profile.lastName.toUpperCase() }),
+      ...(givenNames && { givenNames: givenNames.toUpperCase() }),
+      ...(profile?.dateOfBirth && { birthDate: profile.dateOfBirth }),
+    },
+  })
+  return false
+}
+
 // Reads the passport number, name and dates off each newly uploaded bio page photo, in the background.
-// When it can't be read, the runner's profile name and birthday go in as a starting point for an admin
-// to finish by hand. Details typed in by hand are kept for the new photo instead of scanning again.
+// Details typed in by hand are kept for the new photo instead of scanning again.
 export const onPassportPhotoChange = onDocumentUpdated(
   { document: 'registrations/{registrationId}', memory: '512MiB' },
   withSentry(async (event) => {
@@ -40,29 +64,13 @@ export const onPassportPhotoChange = onDocumentUpdated(
     const ref = event.data!.after.ref
     if (after.passportScan?.manual) return void (await ref.update({ passportScan: { ...after.passportScan, photoUrl } }))
 
-    const passport = await readPassport(storagePath(photoUrl)).catch((error) => {
-      logger.warn('Passport scan failed', { registrationId: ref.id, error })
-      return null
-    })
-    if (passport) return void (await ref.update({ passportScan: { ...passport, photoUrl } }))
-    const profile = (await db.doc(`users/${after.userId}`).get()).data()
-    const givenNames = [profile?.firstName, profile?.middleName].filter(Boolean).join(' ')
-    await ref.update({
-      passportScan: {
-        photoUrl,
-        failed: true,
-        ...(profile?.lastName && { surname: profile.lastName.toUpperCase() }),
-        ...(givenNames && { givenNames: givenNames.toUpperCase() }),
-        ...(profile?.dateOfBirth && { birthDate: profile.dateOfBirth }),
-      },
-    })
+    await scanInto(ref, after.userId, photoUrl)
   }),
 )
 
 // Admin, Queue Review: scans the passport photo of every booking that isn't cancelled (photos only
-// come in after the deposit) and has no details saved yet
-// (e.g. uploaded before scanning existed). Only reads whose check digits pass are saved; the rest
-// are left for an admin to type in. Details already saved, scanned or typed, are never touched.
+// come in after the deposit) and was never scanned (e.g. uploaded before scanning existed). Failed
+// reads aren't retried: they're left for an admin to type in. Details already saved are never touched.
 export const scanConfirmedPassports = onCall<{ marathonId: string }>(
   // Each photo is held ~3 times over (download, base64, request body) while 10 are read at once.
   { enforceAppCheck, timeoutSeconds: 540, memory: '1GiB' },
@@ -74,7 +82,7 @@ export const scanConfirmedPassports = onCall<{ marathonId: string }>(
       .get()
     const todo = snapshot.docs.filter((doc) => {
       const { passportPhotoUrl, passportScan, status } = doc.data()
-      return passportPhotoUrl && status !== 'cancelled' && status !== 'rejected' && (!passportScan || passportScan.failed)
+      return passportPhotoUrl && status !== 'cancelled' && status !== 'rejected' && !passportScan
     })
 
     let read = 0
@@ -82,12 +90,8 @@ export const scanConfirmedPassports = onCall<{ marathonId: string }>(
     for (let i = 0; i < todo.length; i += 10) {
       await Promise.all(
         todo.slice(i, i + 10).map(async (doc) => {
-          const photoUrl: string = doc.data().passportPhotoUrl
           try {
-            const passport = await readPassport(storagePath(photoUrl))
-            if (!passport) return
-            await doc.ref.update({ passportScan: { ...passport, photoUrl } })
-            read++
+            if (await scanInto(doc.ref, doc.data().userId, doc.data().passportPhotoUrl)) read++
           } catch (error) {
             logger.warn('Passport scan failed', { registrationId: doc.id, error })
           }
