@@ -10,13 +10,11 @@ import {
   subscribeToBookingEmails,
   subscribeToInternalNotes,
   subscribeToRegistrationRunnerBookings,
-  submitPassportPhoto,
   uploadPassportPhoto,
-  type UploadedPassport,
 } from '@/features/registrations/api'
 import { BookingTimeline } from '@/features/registrations/BookingTimeline'
 import { ExtraPassports } from '@/features/registrations/ExtraPassports'
-import { ConfirmPassportDialog, PassportDetailsEditor } from '@/features/registrations/PassportDetails'
+import { PassportDetailsEditor } from '@/features/registrations/PassportDetails'
 import { QuestionnaireLink } from '@/features/registrations/QuestionnaireLink'
 import { UploadedFileThumb } from '@/features/registrations/BookingDocumentDialog'
 import {
@@ -96,7 +94,6 @@ export function BookingDetailDialog({
   const [notesById, setNotesById] = useState<Record<string, InternalNote[]>>({})
 
   const [emails, setEmails] = useState<BookingEmail[]>([])
-  const [pendingPassport, setPendingPassport] = useState<{ runner: number; photo: UploadedPassport } | null>(null)
 
   useEffect(() => subscribeToRegistrationRunnerBookings(registration.id, setRunnerBookings), [registration.id])
   useEffect(() => subscribeToBookingEmails(registration.id, setEmails), [registration.id])
@@ -185,7 +182,10 @@ export function BookingDetailDialog({
                             variant="outline"
                             size="sm"
                             accept="image/*"
-                            onFiles={async ([file]) => setPendingPassport({ runner: i, photo: await uploadPassportPhoto(registration, file) })}
+                            onFiles={async ([file]) => {
+                              await uploadPassportPhoto(registration, i, file)
+                              toast.success('Passport saved.')
+                            }}
                           >
                             {runner.passportPhotoUrl ? 'Replace Passport' : 'Upload Passport'}
                           </FileUploadButton>
@@ -194,16 +194,6 @@ export function BookingDetailDialog({
                     ))}
                   </div>
                   <PassportDetailsEditor registration={registration} marathon={marathon} />
-                  <ConfirmPassportDialog
-                    photo={pendingPassport?.photo ?? null}
-                    marathon={marathon}
-                    onClose={() => setPendingPassport(null)}
-                    onConfirm={async (photo) => {
-                      await submitPassportPhoto(registration, pendingPassport!.runner, photo)
-                      setPendingPassport(null)
-                      toast.success('Passport saved.')
-                    }}
-                  />
                   <ExtraPassports registration={registration} editable={!['rejected', 'cancelled'].includes(registration.status)} className="h-48" />
                 </section>
               )}

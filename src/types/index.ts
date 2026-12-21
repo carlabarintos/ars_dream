@@ -238,11 +238,11 @@ export interface ExtraPassport {
   url: string
 }
 
-/** Read off the passport photo's MRZ by the scanPassport function; an admin can correct it. */
+/** Read off the passport photo's MRZ in the background by onPassportPhotoChange; an admin can correct it. */
 export interface PassportScan {
   /** The photo this was read from: a different `passportPhotoUrl` means a new photo is still being scanned. */
   photoUrl: string
-  /** Nothing could be read (or the check digits failed): the uploader or an admin types the details in. */
+  /** Nothing could be read (or the check digits failed): an admin types the details in, starting from the profile's name/birthday. */
   failed?: boolean
   /** Typed or corrected by hand: a later photo upload keeps these instead of scanning again. */
   manual?: boolean

@@ -29,7 +29,6 @@ import type {
   Marathon,
   MarathonPackage,
   MarathonPackageAddOn,
-  PassportScan,
   QuestionAnswer,
   RunnerDetails,
   Registration,
@@ -275,44 +274,20 @@ export async function submitQuestionnaireAnswers(registration: Registration, run
   })
 }
 
-const scanPassportCallable = httpsCallable<{ registrationId: string; path: string }, Omit<PassportScan, 'photoUrl'> | null>(
-  functions,
-  'scanPassport',
-)
-
-/** A passport bio page photo uploaded and read (scanPassport), but not yet saved to the booking: the uploader checks the details first. */
-export interface UploadedPassport {
-  url: string
-  scan: PassportScan
-}
-
-export async function uploadPassportPhoto(registration: Registration, file: File): Promise<UploadedPassport> {
-  checkUploads([file], false)
-  const storageRef = ref(storage, `passports/${registration.id}/${Date.now()}-${file.name}`)
-  await uploadBytes(storageRef, file)
-  const url = await getDownloadURL(storageRef)
-  // Details typed in by hand win over a new scan.
-  if (registration.passportScan?.manual) return { url, scan: { ...registration.passportScan, photoUrl: url } }
-  // A failed scan only means typing the details in.
-  const read = await scanPassportCallable({ registrationId: registration.id, path: storageRef.fullPath }).then(
-    ({ data }) => data,
-    () => null,
-  )
-  return { url, scan: { ...(read ?? { failed: true }), photoUrl: url } }
-}
-
-/** A runner's passport bio page photo and its checked details, required once the deposit is approved. Re-uploading replaces it. */
-export async function submitPassportPhoto(
+/** A runner's passport bio page photo, required once the deposit is approved. Re-uploading replaces it. Its details are
+ * read in the background (onPassportPhotoChange) into `passportScan`, for an admin to correct if needed. */
+export async function uploadPassportPhoto(
   registration: Registration,
   runner: number,
-  { url, scan }: UploadedPassport,
+  file: File,
   /** Runner 2+'s name/email, when missing (see RunnerDetails). */
   contact: Pick<RunnerDetails, 'name' | 'email'> = {},
 ) {
+  checkUploads([file], false)
+  const storageRef = ref(storage, `passports/${registration.id}/${Date.now()}-${file.name}`)
+  await uploadBytes(storageRef, file)
   await updateDoc(doc(db, 'registrations', registration.id), {
-    ...runnerUpdate(registration, runner, { ...contact, passportPhotoUrl: url }),
-    // Only the booking's own holder has a passport now (see getRunners).
-    ...(runner === 0 && { passportScan: scan }),
+    ...runnerUpdate(registration, runner, { ...contact, passportPhotoUrl: await getDownloadURL(storageRef) }),
     updatedAt: serverTimestamp(),
   })
 }

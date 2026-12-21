@@ -1,5 +1,6 @@
 import { applicationDefault } from 'firebase-admin/app'
-import { HttpsError, onCall } from 'firebase-functions/v2/https'
+import { onDocumentUpdated } from 'firebase-functions/v2/firestore'
+import { onCall } from 'firebase-functions/v2/https'
 import { logger } from 'firebase-functions'
 
 import { db, storage } from './admin.js'
@@ -26,30 +27,35 @@ const readPassport = async (path: string) => parseMrz(await readText((await stor
 /** "passports/abc/123-photo.jpg" from a Firebase Storage download URL. */
 const storagePath = (url: string) => decodeURIComponent(new URL(url).pathname.split('/o/')[1])
 
-// Reads the passport number, name and dates off a just-uploaded bio page photo, for the uploader to
-// check before saving. null when it can't be read: they type the details in instead.
-export const scanPassport = onCall<{ registrationId: string; path: string }>(
-  { enforceAppCheck },
-  withSentry(async (request) => {
-    const { registrationId, path } = request.data
-    if (!request.auth) throw new HttpsError('unauthenticated', 'Please sign in.')
-    if (typeof path !== 'string' || !path.startsWith(`passports/${registrationId}/`) || path.includes('..')) {
-      throw new HttpsError('invalid-argument', 'Not a passport upload.')
-    }
-    const [registration, user] = await Promise.all([
-      db.doc(`registrations/${registrationId}`).get(),
-      db.doc(`users/${request.auth.uid}`).get(),
-    ])
-    if (registration.data()?.userId !== request.auth.uid && user.data()?.role !== 'admin') {
-      throw new HttpsError('permission-denied', 'Not your booking.')
-    }
+// Reads the passport number, name and dates off each newly uploaded bio page photo, in the background.
+// When it can't be read, the runner's profile name and birthday go in as a starting point for an admin
+// to finish by hand. Details typed in by hand are kept for the new photo instead of scanning again.
+export const onPassportPhotoChange = onDocumentUpdated(
+  { document: 'registrations/{registrationId}', memory: '512MiB' },
+  withSentry(async (event) => {
+    const before = event.data?.before.data()
+    const after = event.data?.after.data()
+    const photoUrl: string | undefined = after?.passportPhotoUrl
+    if (!before || !after || !photoUrl || photoUrl === before.passportPhotoUrl || photoUrl === after.passportScan?.photoUrl) return
+    const ref = event.data!.after.ref
+    if (after.passportScan?.manual) return void (await ref.update({ passportScan: { ...after.passportScan, photoUrl } }))
 
-    try {
-      return await readPassport(path)
-    } catch (error) {
-      logger.warn('Passport scan failed', { registrationId, error })
+    const passport = await readPassport(storagePath(photoUrl)).catch((error) => {
+      logger.warn('Passport scan failed', { registrationId: ref.id, error })
       return null
-    }
+    })
+    if (passport) return void (await ref.update({ passportScan: { ...passport, photoUrl } }))
+    const profile = (await db.doc(`users/${after.userId}`).get()).data()
+    const givenNames = [profile?.firstName, profile?.middleName].filter(Boolean).join(' ')
+    await ref.update({
+      passportScan: {
+        photoUrl,
+        failed: true,
+        ...(profile?.lastName && { surname: profile.lastName.toUpperCase() }),
+        ...(givenNames && { givenNames: givenNames.toUpperCase() }),
+        ...(profile?.dateOfBirth && { birthDate: profile.dateOfBirth }),
+      },
+    })
   }),
 )
 

@@ -3,14 +3,10 @@ import { doc, updateDoc } from 'firebase/firestore'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { db } from '@/firebase/config'
 import type { Marathon, PassportScan, Registration } from '@/types'
-
-import type { UploadedPassport } from './api'
-import { UploadedFileThumb } from './BookingDocumentDialog'
 
 const FIELDS: {
   key: keyof PassportScan
@@ -89,74 +85,7 @@ export function PassportDetailsView({ scan, marathon }: { scan: PassportScan | u
   )
 }
 
-/** Shown after a passport photo is uploaded: the uploader checks what was read from it (or types it in) before it's saved. */
-export function ConfirmPassportDialog({
-  photo,
-  marathon,
-  onConfirm,
-  onClose,
-}: {
-  photo: UploadedPassport | null
-  marathon: Marathon | undefined
-  onConfirm: (photo: UploadedPassport) => Promise<void>
-  onClose: () => void
-}) {
-  const [draft, setDraft] = useState<Partial<PassportScan>>({})
-  const [draftFor, setDraftFor] = useState<string>()
-  const [isSaving, setIsSaving] = useState(false)
-  // Reset the form for each new photo.
-  if (photo && draftFor !== photo.url) {
-    setDraftFor(photo.url)
-    setDraft(photo.scan.failed ? {} : photo.scan)
-  }
-
-  async function save() {
-    if (!photo) return
-    setIsSaving(true)
-    try {
-      const manual =
-        !!photo.scan.failed || !!photo.scan.manual || FIELDS.some(({ key }) => (draft[key] ?? '') !== (photo.scan[key] ?? ''))
-      await onConfirm({
-        url: photo.url,
-        scan: { ...draft, photoUrl: photo.url, failed: false, manual },
-      })
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Something went wrong')
-    } finally {
-      setIsSaving(false)
-    }
-  }
-
-  return (
-    <Dialog open={!!photo} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>Check Passport Details</DialogTitle>
-          <DialogDescription>
-            {photo?.scan.manual
-              ? 'These are the passport details you entered before. Please check they match this photo.'
-              : photo?.scan.failed
-                ? "We couldn't read the details from this photo. Please type them in exactly as shown, or cancel and upload a clearer photo."
-                : 'We read these details from the photo. Please check them against the passport and fix anything that’s wrong.'}
-          </DialogDescription>
-        </DialogHeader>
-        {photo && <UploadedFileThumb url={photo.url} label="Passport bio page" className="h-48" />}
-        <PassportDetailsForm value={draft} onChange={setDraft} />
-        <ExpiryWarning scan={draft} marathon={marathon} />
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button disabled={!isComplete(draft)} loading={isSaving} onClick={save}>
-            Save Passport
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-/** The saved passport details, correctable in place by the runner or an admin. */
+/** The passport details read off the photo in the background (onPassportPhotoChange), correctable in place by an admin. */
 export function PassportDetailsEditor({
   registration,
   marathon,
@@ -170,7 +99,15 @@ export function PassportDetailsEditor({
   const [draft, setDraft] = useState<Partial<PassportScan> | null>(null)
   const [isSaving, setIsSaving] = useState(false)
   if (!registration.passportPhotoUrl) return null
-  if (!editable) return <PassportDetailsView scan={scan} marathon={marathon} />
+  // A new photo is still being read; the details on file are the old photo's.
+  const isReading = !!scan && scan.photoUrl !== registration.passportPhotoUrl
+  const status = isReading
+    ? 'Reading passport details…'
+    : scan?.failed
+      ? "Couldn't read this photo. Enter the details from it."
+      : 'No passport details saved yet.'
+  const isRead = !!scan && !scan.failed && !isReading
+  if (!editable) return isRead ? <PassportDetailsView scan={scan} marathon={marathon} /> : <p className="text-muted-foreground text-sm">{status}</p>
 
   async function save() {
     setIsSaving(true)
@@ -210,13 +147,9 @@ export function PassportDetailsEditor({
 
   return (
     <div className="flex flex-col gap-1">
-      {scan && !scan.failed ? (
-        <PassportDetailsView scan={scan} marathon={marathon} />
-      ) : (
-        <p className="text-muted-foreground text-sm">No passport details saved yet.</p>
-      )}
-      <Button size="sm" variant="outline" className="self-start" onClick={() => setDraft({ ...scan })}>
-        {scan && !scan.failed ? 'Edit Details' : 'Enter Details'}
+      {isRead ? <PassportDetailsView scan={scan} marathon={marathon} /> : <p className="text-muted-foreground text-sm">{status}</p>}
+      <Button size="sm" variant="outline" className="self-start" onClick={() => setDraft(isReading ? {} : { ...scan })}>
+        {isRead ? 'Edit Details' : 'Enter Details'}
       </Button>
     </div>
   )
