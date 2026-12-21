@@ -16,7 +16,7 @@ import type { Marathon } from '@/types'
 import { compareManualOrder } from './api'
 import { MarathonCard } from './MarathonCard'
 import { getMarathonAvailability, type MarathonAvailability } from './marathon-status'
-import { useMarathonsByIds, usePublishedMarathons } from './use-marathons'
+import { usePublishedMarathons } from './use-marathons'
 
 function matchesQuery(marathon: Marathon, query: string) {
   return marathon.title.toLowerCase().includes(query) || marathon.location.toLowerCase().includes(query)
@@ -49,7 +49,6 @@ export function TimelinePage() {
   const { announcements, isLoading: isLoadingAnnouncements } = useAnnouncements()
   const uid = useAuthStore((state) => state.firebaseUser?.uid)
   const { registrations } = useUserRegistrations(uid)
-  const marathonById = useMarathonsByIds(registrations.map((r) => r.marathonId))
   const [availabilityFilter, setAvailabilityFilter] = useState<MarathonAvailability | 'all'>('all')
 
   const isLoading = isLoadingMarathons || isLoadingAnnouncements
@@ -65,7 +64,7 @@ export function TimelinePage() {
         compareManualOrder(a, b),
     )
   const visibleAnnouncements = announcements
-    .filter((a) => isAnnouncementVisibleTo(a, uid, registrations, marathonById))
+    .filter((a) => isAnnouncementVisibleTo(a, uid, registrations))
     .filter(isBeforeFeedDeadline)
     .sort((a, b) => b.createdAt.toDate().getTime() - a.createdAt.toDate().getTime())
 

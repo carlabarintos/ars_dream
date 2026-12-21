@@ -207,6 +207,11 @@ service cloud.firestore {
       allow read: if isAdmin();
     }
 
+    // Log of group emails sent (sendGroupEmail), written only by Cloud Functions.
+    match /groupEmails/{emailId} {
+      allow read: if isAdmin();
+    }
+
     match /rateLimits/{uid} {
       // Sole purpose: a per-user "last queue action" timestamp read by
       // rateLimitOk() above. lastActionAt must equal the server's own

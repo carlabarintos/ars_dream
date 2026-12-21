@@ -28,6 +28,7 @@ import {
   getGroupEmailSettings,
   saveGroupEmailSettings,
   sendGroupEmail,
+  subscribeToGroupEmailLog,
   uploadGroupEmailAttachment,
   uploadGroupEmailImage,
   markPersonalThreadRead,
@@ -38,7 +39,7 @@ import {
 } from '@/features/messages/api'
 import { ThreadView } from '@/features/messages/ThreadView'
 import { useAllPersonalThreads, useAnnouncements, usePersonalThreadMessages } from '@/features/messages/use-messages'
-import type { AnnouncementAudience, PersonalThread } from '@/types'
+import type { AnnouncementAudience, GroupEmailLog, PersonalThread } from '@/types'
 
 import { DEFAULT_GROUP_EMAIL_FROM_NAME, groupEmailHtml, stripUnsafeHtml } from '../../../functions/src/email-template'
 
@@ -358,8 +359,7 @@ function AnnouncementsTab() {
             </Select>
             {audience === 'marathon_confirmed' && (
               <p className="text-muted-foreground text-xs">
-                Only sent to registrants with a confirmed (payment-accepted) registration who have also uploaded
-                their passport bio page and answered every required questionnaire item, if this marathon has one.
+                Registrants whose deposit has been approved and whose booking isn't cancelled.
               </p>
             )}
           </div>
@@ -603,6 +603,10 @@ function GroupEmailTab() {
     getGroupEmailSettings().then(setSettings, () => toast.error("Couldn't load the email settings."))
   }, [])
 
+  const [sentEmails, setSentEmails] = useState<GroupEmailLog[] | null>(null)
+  useEffect(() => subscribeToGroupEmailLog(setSentEmails), [])
+  const marathonTitle = (id: string | undefined) => marathons.find((m) => m.id === id)?.title ?? 'Unknown'
+
   async function uploadImage(file: File) {
     setUploadingImages((count) => count + 1)
     try {
@@ -676,119 +680,164 @@ function GroupEmailTab() {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-3 rounded-md border border-border p-4">
-      <div className="flex flex-col gap-1.5">
-        <Label>To</Label>
-        <Select value={audience} onValueChange={(value) => setAudience(value as AnnouncementAudience)}>
-          <SelectTrigger className="w-full sm:w-64">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {AUDIENCE_OPTIONS.map((option) => (
-              <SelectItem key={option.value} value={option.value}>
-                {option.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-
-      {(audience === 'marathon' || audience === 'marathon_confirmed') && (
+    <div className="flex flex-col gap-6">
+      <form onSubmit={handleSubmit} className="flex flex-col gap-3 rounded-md border border-border p-4">
         <div className="flex flex-col gap-1.5">
-          <Label>Marathon</Label>
-          <Select value={targetMarathonId} onValueChange={setTargetMarathonId}>
+          <Label>To</Label>
+          <Select value={audience} onValueChange={(value) => setAudience(value as AnnouncementAudience)}>
             <SelectTrigger className="w-full sm:w-64">
-              <SelectValue placeholder="Choose a marathon…" />
+              <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {marathons.map((marathon) => (
-                <SelectItem key={marathon.id} value={marathon.id}>
-                  {marathon.title} ({marathon.status})
+              {AUDIENCE_OPTIONS.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
         </div>
-      )}
 
-      {audience === 'users' && (
-        <div className="flex flex-col gap-1.5">
-          <Label>Users</Label>
-          <UserMultiSelect selectedUserIds={targetUserIds} onChange={setTargetUserIds} />
-        </div>
-      )}
-
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor="group-email-cc">Cc (optional)</Label>
-        <Input
-          id="group-email-cc"
-          placeholder="name@example.com, other@example.com"
-          value={cc}
-          onChange={(e) => setCc(e.target.value)}
-        />
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor="group-email-subject">Subject</Label>
-        <Input id="group-email-subject" value={subject} onChange={(e) => setSubject(e.target.value)} required />
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor="group-email-body">Message</Label>
-        <RichTextEditor key={editorKey} id="group-email-body" onChange={setHtml} onUploadImage={uploadImage} />
-        {uploadingImages > 0 && <p className="text-muted-foreground text-xs">Uploading image…</p>}
-      </div>
-      <div className="flex flex-col gap-1.5">
-        {attachments.length > 0 && (
-          <div className="flex flex-wrap gap-1.5">
-            {attachments.map((file, index) => (
-              <Badge key={`${file.name}-${index}`} variant="secondary" className="gap-1">
-                <PaperclipIcon className="size-3" />
-                {file.name} ({Math.ceil(file.size / 1024)} KB)
-                <button
-                  type="button"
-                  onClick={() => setAttachments(attachments.filter((_, i) => i !== index))}
-                  aria-label={`Remove ${file.name}`}
-                >
-                  <XIcon className="size-3" />
-                </button>
-              </Badge>
-            ))}
+        {(audience === 'marathon' || audience === 'marathon_confirmed') && (
+          <div className="flex flex-col gap-1.5">
+            <Label>Marathon</Label>
+            <Select value={targetMarathonId} onValueChange={setTargetMarathonId}>
+              <SelectTrigger className="w-full sm:w-64">
+                <SelectValue placeholder="Choose a marathon…" />
+              </SelectTrigger>
+              <SelectContent>
+                {marathons.map((marathon) => (
+                  <SelectItem key={marathon.id} value={marathon.id}>
+                    {marathon.title} ({marathon.status})
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {audience === 'marathon_confirmed' && (
+              <p className="text-muted-foreground text-xs">
+                Registrants whose deposit has been approved and whose booking isn't cancelled.
+              </p>
+            )}
           </div>
         )}
-        <Label className="self-start">
-          <span className="inline-flex cursor-pointer items-center gap-1.5 text-sm text-primary hover:underline">
-            <PaperclipIcon className="size-4" />
-            Attach files
-          </span>
-          <input type="file" multiple className="sr-only" onChange={handleAttach} />
-        </Label>
-      </div>
-      <p className="text-muted-foreground text-xs">
-        Sent as a plain email with the shared From name and signature. Recipients are BCC'd so they can't see each other; Cc'd
-        addresses are visible to everyone. Replies go to your email.
-      </p>
 
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" loading={isSending} disabled={uploadingImages > 0}>
-          Send email
-        </Button>
-        <GroupEmailPreview
-          subject={subject}
-          html={html}
-          settings={settings}
-          to={
-            audience === 'users'
-              ? `${targetUserIds.length} selected ${targetUserIds.length === 1 ? 'user' : 'users'}`
-              : audience === 'all'
-                ? 'All users'
-                : `${AUDIENCE_OPTIONS.find((option) => option.value === audience)!.label}: ${marathons.find((m) => m.id === targetMarathonId)?.title ?? '(no marathon chosen)'}`
-          }
-          cc={cc}
-          attachments={attachments}
-          disabled={uploadingImages > 0}
-        />
-        <GroupEmailSettingsDialog settings={settings} onSaved={setSettings} />
+        {audience === 'users' && (
+          <div className="flex flex-col gap-1.5">
+            <Label>Users</Label>
+            <UserMultiSelect selectedUserIds={targetUserIds} onChange={setTargetUserIds} />
+          </div>
+        )}
+
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="group-email-cc">Cc (optional)</Label>
+          <Input
+            id="group-email-cc"
+            placeholder="name@example.com, other@example.com"
+            value={cc}
+            onChange={(e) => setCc(e.target.value)}
+          />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="group-email-subject">Subject</Label>
+          <Input id="group-email-subject" value={subject} onChange={(e) => setSubject(e.target.value)} required />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="group-email-body">Message</Label>
+          <RichTextEditor key={editorKey} id="group-email-body" onChange={setHtml} onUploadImage={uploadImage} />
+          {uploadingImages > 0 && <p className="text-muted-foreground text-xs">Uploading image…</p>}
+        </div>
+        <div className="flex flex-col gap-1.5">
+          {attachments.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {attachments.map((file, index) => (
+                <Badge key={`${file.name}-${index}`} variant="secondary" className="gap-1">
+                  <PaperclipIcon className="size-3" />
+                  {file.name} ({Math.ceil(file.size / 1024)} KB)
+                  <button
+                    type="button"
+                    onClick={() => setAttachments(attachments.filter((_, i) => i !== index))}
+                    aria-label={`Remove ${file.name}`}
+                  >
+                    <XIcon className="size-3" />
+                  </button>
+                </Badge>
+              ))}
+            </div>
+          )}
+          <Label className="self-start">
+            <span className="inline-flex cursor-pointer items-center gap-1.5 text-sm text-primary hover:underline">
+              <PaperclipIcon className="size-4" />
+              Attach files
+            </span>
+            <input type="file" multiple className="sr-only" onChange={handleAttach} />
+          </Label>
+        </div>
+        <p className="text-muted-foreground text-xs">
+          Sent as a plain email with the shared From name and signature. Recipients are BCC'd so they can't see each other; Cc'd
+          addresses are visible to everyone. Replies go to your email.
+        </p>
+
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" loading={isSending} disabled={uploadingImages > 0}>
+            Send email
+          </Button>
+          <GroupEmailPreview
+            subject={subject}
+            html={html}
+            settings={settings}
+            to={
+              audience === 'users'
+                ? `${targetUserIds.length} selected ${targetUserIds.length === 1 ? 'user' : 'users'}`
+                : audience === 'all'
+                  ? 'All users'
+                  : `${AUDIENCE_OPTIONS.find((option) => option.value === audience)!.label}: ${marathons.find((m) => m.id === targetMarathonId)?.title ?? '(no marathon chosen)'}`
+            }
+            cc={cc}
+            attachments={attachments}
+            disabled={uploadingImages > 0}
+          />
+          <GroupEmailSettingsDialog settings={settings} onSaved={setSettings} />
+        </div>
+      </form>
+
+      <div className="flex flex-col gap-3">
+        <h3 className="font-medium">Sent emails</h3>
+        {sentEmails === null ? (
+          <p className="text-muted-foreground text-sm">Loading…</p>
+        ) : sentEmails.length === 0 ? (
+          <p className="text-muted-foreground text-sm">No group emails sent yet.</p>
+        ) : (
+          sentEmails.map((email) => (
+            <details key={email.id} className="rounded-md border border-border p-4">
+              <summary className="flex cursor-pointer flex-wrap items-center gap-2">
+                <span className="font-medium">{email.subject}</span>
+                <Badge variant="secondary">
+                  {email.audience === 'all'
+                    ? 'All users'
+                    : email.audience === 'marathon'
+                      ? `Marathon: ${marathonTitle(email.targetMarathonId)}`
+                      : email.audience === 'marathon_confirmed'
+                        ? `Confirmed: ${marathonTitle(email.targetMarathonId)}`
+                        : 'Specific users'}
+                </Badge>
+                <span className="text-muted-foreground text-sm">
+                  {formatThreadTime(email.sentAt)} · {email.recipients.length} sent
+                  {email.cc.length > 0 && `, ${email.cc.length} CC`}
+                </span>
+                {email.failedEmails.length > 0 && <Badge variant="destructive">{email.failedEmails.length} failed</Badge>}
+              </summary>
+              <div className="mt-3 flex flex-col gap-2 text-sm">
+                {email.cc.length > 0 && <p><span className="text-muted-foreground">CC:</span> {email.cc.join(', ')}</p>}
+                <p className="break-words"><span className="text-muted-foreground">To (BCC):</span> {email.recipients.join(', ')}</p>
+                {email.failedEmails.length > 0 && (
+                  <p className="text-destructive break-words">Failed: {email.failedEmails.join(', ')}</p>
+                )}
+              </div>
+            </details>
+          ))
+        )}
       </div>
-    </form>
+    </div>
   )
 }
 

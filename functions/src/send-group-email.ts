@@ -1,3 +1,4 @@
+import { FieldValue } from 'firebase-admin/firestore'
 import { HttpsError, onCall, type CallableRequest } from 'firebase-functions/v2/https'
 
 import { auth, db, storage } from './admin.js'
@@ -97,7 +98,8 @@ export const sendGroupEmail = onCall<SendGroupEmailInput>(
           .filter((email) => EMAIL_PATTERN.test(email) && !cc.includes(email)),
       ),
     ]
-    if (recipients.length === 0 && cc.length === 0) throw new HttpsError('failed-precondition', 'No one to email in that group.')
+    // Checked without the CC list, so an empty group isn't hidden behind "sent" CC copies.
+    if (recipients.length === 0) throw new HttpsError('failed-precondition', 'No one to email in that group.')
 
     const admin = (await db.collection('users').doc(adminUid).get()).data()
     const adminEmail = admin?.email ?? (await auth.getUser(adminUid)).email ?? undefined
@@ -114,7 +116,7 @@ export const sendGroupEmail = onCall<SendGroupEmailInput>(
 
     let remaining = recipients
     let batchCc = cc
-    let failed = 0
+    const failedEmails: string[] = []
     do {
       // One slot for `to`, which is the no-reply address, like a BCC blast sent to yourself.
       const batchSize = MAX_RECIPIENTS - 1 - batchCc.length
@@ -128,13 +130,26 @@ export const sendGroupEmail = onCall<SendGroupEmailInput>(
         html,
         attachments,
       })
-      if (!sent) failed += Math.min(batchSize, remaining.length) + batchCc.length
+      if (!sent) failedEmails.push(...batchCc, ...remaining.slice(0, batchSize))
       remaining = remaining.slice(batchSize)
       batchCc = []
       // Resend's default rate limit is 2 requests/second.
       if (remaining.length > 0) await new Promise((resolve) => setTimeout(resolve, 600))
     } while (remaining.length > 0)
 
+    // Admin-read history of who each group email went to (the Email tab lists it).
+    await db.collection('groupEmails').add({
+      subject,
+      audience,
+      ...(targetMarathonId ? { targetMarathonId } : {}),
+      recipients,
+      cc,
+      failedEmails,
+      sentBy: adminUid,
+      sentAt: FieldValue.serverTimestamp(),
+    })
+
+    const failed = failedEmails.length
     return { sent: recipients.length + cc.length - failed, failed }
   }),
 )

@@ -5,7 +5,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Spinner } from '@/components/ui/spinner'
 import { useAuthStore } from '@/features/auth/auth-store'
 import { formatUserName, useUserProfilesByIds } from '@/features/auth/use-user-profiles'
-import { useMarathonsByIds } from '@/features/marathons/use-marathons'
 import { useUserRegistrations } from '@/features/registrations/use-registrations'
 
 import { isAnnouncementVisibleTo, markPersonalThreadRead, sendGroupMessage, sendPersonalMessage } from './api'
@@ -46,9 +45,8 @@ function SupportTab({ uid }: { uid: string }) {
 function AnnouncementsTab({ uid }: { uid: string }) {
   const { announcements, isLoading } = useAnnouncements()
   const { registrations } = useUserRegistrations(uid)
-  const marathonById = useMarathonsByIds(registrations.map((r) => r.marathonId))
 
-  const visibleAnnouncements = announcements.filter((a) => isAnnouncementVisibleTo(a, uid, registrations, marathonById))
+  const visibleAnnouncements = announcements.filter((a) => isAnnouncementVisibleTo(a, uid, registrations))
 
   if (isLoading) return (
     <div className="flex justify-center py-8">

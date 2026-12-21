@@ -4,28 +4,6 @@ import { db } from './admin.js'
 import { sendAndPruneTokens } from './notify.js'
 import { withSentry } from './sentry.js'
 
-interface MarathonQuestion {
-  id: string
-  type: string
-  required: boolean
-}
-
-interface QuestionAnswer {
-  questionId: string
-  value: string
-}
-
-/** Mirrors isQuestionAnswered in src/features/registrations/registration-flow.ts. */
-function isQuestionAnswered(question: MarathonQuestion, value: string | undefined) {
-  if (question.type === 'int') return (value ?? '').trim() !== '' && !Number.isNaN(Number(value))
-  return (value ?? '').trim() !== ''
-}
-
-function hasCompletedQuestionnaire(questions: MarathonQuestion[], answers: QuestionAnswer[] | undefined) {
-  const answerValues = Object.fromEntries((answers ?? []).map((a) => [a.questionId, a.value]))
-  return questions.filter((q) => q.required).every((q) => isQuestionAnswered(q, answerValues[q.id]))
-}
-
 export async function getTargetUserDocs(
   audience: string,
   targetMarathonId: string | undefined,
@@ -42,20 +20,15 @@ export async function getTargetUserDocs(
   }
 
   if (audience === 'marathon_confirmed' && targetMarathonId) {
-    const marathonDoc = await db.collection('marathons').doc(targetMarathonId).get()
-    const questions = (marathonDoc.data()?.questions ?? []) as MarathonQuestion[]
     const registrationsSnapshot = await db
       .collection('registrations')
       .where('marathonId', '==', targetMarathonId)
-      .where('status', '==', 'confirmed')
       .get()
+    // Deposit approved and still booked. Mirrors hasDepositedBooking in src/features/messages/api.ts.
     const userIds = [
       ...new Set(
         registrationsSnapshot.docs
-          .filter((doc) => {
-            const r = doc.data()
-            return !!r.passportPhotoUrl && hasCompletedQuestionnaire(questions, r.answers as QuestionAnswer[] | undefined)
-          })
+          .filter((doc) => doc.data().depositPaidAt != null && !['cancelled', 'rejected'].includes(doc.data().status))
           .map((doc) => doc.data().userId as string),
       ),
     ]

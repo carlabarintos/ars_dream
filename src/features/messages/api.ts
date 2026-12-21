@@ -4,6 +4,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  limit,
   onSnapshot,
   orderBy,
   query,
@@ -14,8 +15,7 @@ import { httpsCallable } from 'firebase/functions'
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage'
 
 import { db, functions, storage } from '@/firebase/config'
-import { isBookingComplete } from '@/features/registrations/registration-flow'
-import type { Announcement, GroupMessage, Marathon, MessageSenderRole, PersonalMessage, PersonalThread, Registration } from '@/types'
+import type { Announcement, GroupEmailLog, GroupMessage, MessageSenderRole, PersonalMessage, PersonalThread, Registration } from '@/types'
 
 const personalThreadsRef = collection(db, 'personalThreads')
 const announcementsRef = collection(db, 'announcements')
@@ -165,26 +165,28 @@ export async function sendGroupEmail(input: GroupEmailInput) {
   return (await sendGroupEmailCallable(input)).data
 }
 
+/** The most recent group emails sent, newest first. */
+export function subscribeToGroupEmailLog(onData: (emails: GroupEmailLog[]) => void) {
+  const q = query(collection(db, 'groupEmails'), orderBy('sentAt', 'desc'), limit(50))
+  return onSnapshot(q, (snapshot) => {
+    onData(snapshot.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }) }) as GroupEmailLog))
+  })
+}
+
 export async function deleteAnnouncement(announcementId: string) {
   await deleteDoc(doc(announcementsRef, announcementId))
 }
 
-/** Whether `announcement` should be shown/pushed to a given user, based on its audience targeting. `marathonById` only needs to cover the marathons in `registrations` and is only consulted for `audience === 'marathon_confirmed'`. */
-export function isAnnouncementVisibleTo(
-  announcement: Announcement,
-  uid: string | undefined,
-  registrations: Registration[],
-  marathonById: Record<string, Marathon> = {},
-) {
+/** Deposit approved and still booked: who 'marathon_confirmed' reaches. Mirrors getTargetUserDocs in functions/src/on-announcement-created.ts. */
+const hasDepositedBooking = (r: Registration) => r.depositPaidAt != null && r.status !== 'cancelled' && r.status !== 'rejected'
+
+/** Whether `announcement` should be shown/pushed to a given user, based on its audience targeting. */
+export function isAnnouncementVisibleTo(announcement: Announcement, uid: string | undefined, registrations: Registration[]) {
   if (announcement.audience === 'marathon') {
     return registrations.some((r) => r.marathonId === announcement.targetMarathonId)
   }
   if (announcement.audience === 'marathon_confirmed') {
-    return registrations.some(
-      (r) =>
-        r.marathonId === announcement.targetMarathonId &&
-        isBookingComplete(r, marathonById[r.marathonId]),
-    )
+    return registrations.some((r) => r.marathonId === announcement.targetMarathonId && hasDepositedBooking(r))
   }
   if (announcement.audience === 'users') {
     return !!uid && !!announcement.targetUserIds?.includes(uid)

@@ -453,6 +453,21 @@ export interface PersonalMessage {
 
 export type AnnouncementAudience = 'all' | 'marathon' | 'marathon_confirmed' | 'users'
 
+/** One group email sent (`groupEmails/{id}`), written by the sendGroupEmail callable. */
+export interface GroupEmailLog {
+  id: string
+  subject: string
+  audience: AnnouncementAudience
+  targetMarathonId?: string
+  /** BCC'd addresses. */
+  recipients: string[]
+  cc: string[]
+  /** Addresses (recipients or CC) in a batch Resend rejected. */
+  failedEmails: string[]
+  sentBy: string
+  sentAt: Timestamp
+}
+
 /** Admin-authored broadcast. Visibility to a given user is determined by `audience`. */
 export interface Announcement {
   id: string
@@ -460,7 +475,7 @@ export interface Announcement {
   body: string
   bannerImageUrl?: string
   audience: AnnouncementAudience
-  /** Present when audience === 'marathon' or 'marathon_confirmed': registrants of this marathon see it (for 'marathon_confirmed', only those with a 'confirmed' registration whose questionnaire, if any, is fully answered). */
+  /** Present when audience === 'marathon' or 'marathon_confirmed': registrants of this marathon see it (for 'marathon_confirmed', only those whose deposit is approved and booking not cancelled). */
   targetMarathonId?: string
   /** Present when audience === 'users': exactly these uids see it. */
   targetUserIds?: string[]
