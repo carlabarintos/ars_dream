@@ -58,7 +58,8 @@ export const scanPassport = onCall<{ registrationId: string; path: string }>(
 // (e.g. uploaded before scanning existed). Only reads whose check digits pass are saved; the rest
 // are left for an admin to type in. Details already saved, scanned or typed, are never touched.
 export const scanConfirmedPassports = onCall<{ marathonId: string }>(
-  { enforceAppCheck, timeoutSeconds: 540 },
+  // Each photo is held ~3 times over (download, base64, request body) while 10 are read at once.
+  { enforceAppCheck, timeoutSeconds: 540, memory: '1GiB' },
   withSentry(async (request) => {
     await requireAdmin(request)
     const snapshot = await db
