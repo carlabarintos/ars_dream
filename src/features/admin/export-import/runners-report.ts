@@ -11,7 +11,6 @@ const HEADER = [
   'Booking #', 'Runner', 'Link check', 'Name', 'Email', 'Contact number', 'Status', 'Package', 'Add-ons', 'Currency',
   'Total', 'Credit', 'Deposit due', 'Deposit paid', 'Deposit paid on', 'Final invoice balance', 'Balance due by',
   'Fully paid', 'Passport no.', 'Surname', 'Given names', 'Nationality', 'Date of birth', 'Sex', 'Passport expiry',
-  'Passport photo',
 ]
 
 const day = (t: { toDate(): Date } | null | undefined) => t?.toDate().toISOString().slice(0, 10) ?? ''
