@@ -55,7 +55,8 @@ export function CityFlight({
           {/* Lifts the night-time city into the page's blue. */}
           <div className="absolute inset-0 bg-[#1d67cd]/20" />
         </div>
-        <div className={cn('absolute inset-0 lg:bg-[linear-gradient(to_right,#1d67cd,#1558b3_28%,transparent_62%)]', shadeClassName)} />
+        {/* Fades out at the top too, so the city isn't cut off by the page header. */}
+        <div className={cn('absolute inset-0 lg:bg-[linear-gradient(to_bottom,#1d67cd,transparent_45%),linear-gradient(to_right,#1d67cd,#1558b3_28%,transparent_62%)]', shadeClassName)} />
       </div>
       <div className="absolute right-4 bottom-14 z-20 flex items-center gap-2 text-xs text-white">
         <a
