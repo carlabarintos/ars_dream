@@ -46,7 +46,7 @@ export function MarathonBanner({
   }
 
   return (
-    <div className={cn('relative overflow-hidden', className)}>
+    <div className={cn('bg-muted relative overflow-hidden', className)}>
       {/* Blurred copy fills any leftover space so the real image is never cropped, whatever its shape. */}
       <div className={cn('absolute inset-0 scale-110 bg-cover bg-center blur-xl', imageClassName)} style={image} />
       <div className={cn('absolute inset-0 bg-contain bg-center bg-no-repeat', imageClassName)} style={image} />

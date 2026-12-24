@@ -18,6 +18,7 @@ import { getDownloadURL, ref, uploadBytes } from 'firebase/storage'
 import { httpsCallable } from 'firebase/functions'
 
 import { db, functions, storage } from '@/firebase/config'
+import { shrinkImage } from '@/lib/shrink-image'
 import type { Marathon, MarathonPackage, MarathonQuestion, MarathonStatus } from '@/types'
 import type { MarathonRestoreInput } from '@/features/admin/export-import/serialize'
 
@@ -88,7 +89,8 @@ async function uploadPublicImage(folder: string, file: File): Promise<string> {
     throw new Error(`"${file.name}" is ${(file.size / 1024 / 1024).toFixed(1)} MB. Images must be under 10 MB.`)
   }
   const storageRef = ref(storage, `${folder}/${crypto.randomUUID()}-${file.name}`)
-  await uploadBytes(storageRef, file)
+  // Every upload gets its own path, so a browser can keep its copy for good. Firebase's default is to re-check it on every visit.
+  await uploadBytes(storageRef, await shrinkImage(file), { cacheControl: 'public, max-age=31536000, immutable' })
   return getDownloadURL(storageRef)
 }
 
