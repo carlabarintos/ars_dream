@@ -274,8 +274,8 @@ export async function submitQuestionnaireAnswers(registration: Registration, run
   })
 }
 
-/** A runner's passport bio page photo, required once the deposit is approved. Re-uploading replaces it. Its details are
- * read in the background (onPassportPhotoChange) into `passportScan`, for an admin to correct if needed. */
+/** A runner's passport bio page photo, required once the deposit is approved. Re-uploading replaces it. An admin types
+ * its details into `passportScan` (PassportDetailsEditor). */
 export async function uploadPassportPhoto(
   registration: Registration,
   runner: number,
@@ -694,16 +694,6 @@ const sendReminderCallable = httpsCallable<{ registrationId: string; text: strin
 /** Admin-only: emails + pushes the registrant about their pending step (functions/src/send-reminder.ts). */
 export async function sendReminder(registrationId: string, text: string) {
   await sendReminderCallable({ registrationId, text })
-}
-
-const scanConfirmedPassportsCallable = httpsCallable<{ marathonId: string }, { scanned: number; read: number }>(
-  functions,
-  'scanConfirmedPassports',
-)
-
-/** Admin-only: reads the details off confirmed runners' passport photos that have none saved (functions/src/scan-passport.ts). */
-export async function scanConfirmedPassports(marathonId: string) {
-  return (await scanConfirmedPassportsCallable({ marathonId })).data
 }
 
 /** Recomputes a marathon's confirmedCount from its actual confirmed registrations — used after a restore, since the counter must never be trusted verbatim from a CSV snapshot (see restore-plan.ts). */

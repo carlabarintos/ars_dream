@@ -238,13 +238,13 @@ export interface ExtraPassport {
   url: string
 }
 
-/** Read off the passport photo's MRZ in the background by onPassportPhotoChange; an admin can correct it. */
+/** The passport's details, typed in by an admin from the photo (PassportDetailsEditor). */
 export interface PassportScan {
-  /** The photo this was read from: a different `passportPhotoUrl` means a new photo is still being scanned. */
+  /** The photo these were entered from. */
   photoUrl: string
-  /** Nothing could be read (or the check digits failed): an admin types the details in, starting from the profile's name/birthday. */
+  /** Legacy (from the old automatic scan): couldn't be read; only a profile-name prefill is saved. */
   failed?: boolean
-  /** Typed or corrected by hand: a later photo upload keeps these instead of scanning again. */
+  /** Legacy: entered by hand. */
   manual?: boolean
   number?: string
   surname?: string
@@ -331,7 +331,7 @@ export interface Registration {
   answers?: QuestionAnswer[]
   /** Photo of the passport bio page, uploaded by the registrant once the deposit is approved — required before the booking counts as complete. */
   passportPhotoUrl?: string
-  /** Server-written from `passportPhotoUrl` (see PassportScan). */
+  /** Admin-entered from `passportPhotoUrl` (see PassportScan). */
   passportScan?: PassportScan
   /** Optional extra ID documents (2nd passport, residency card, certificates, companions' passports…), each labelled by `name`, added by the registrant or an admin once the deposit is approved. */
   extraPassports?: ExtraPassport[]

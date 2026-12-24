@@ -85,7 +85,7 @@ export function PassportDetailsView({ scan, marathon }: { scan: PassportScan | u
   )
 }
 
-/** The passport details read off the photo in the background (onPassportPhotoChange), correctable in place by an admin. */
+/** The passport details, entered or corrected in place by an admin. */
 export function PassportDetailsEditor({
   registration,
   marathon,
@@ -99,15 +99,9 @@ export function PassportDetailsEditor({
   const [draft, setDraft] = useState<Partial<PassportScan> | null>(null)
   const [isSaving, setIsSaving] = useState(false)
   if (!registration.passportPhotoUrl) return null
-  // A new photo is still being read; the details on file are the old photo's.
-  const isReading = !!scan && scan.photoUrl !== registration.passportPhotoUrl
-  const status = isReading
-    ? 'Reading passport details…'
-    : scan?.failed
-      ? "Couldn't read this photo. Enter the details from it."
-      : 'No passport details saved yet.'
-  const isRead = !!scan && !scan.failed && !isReading
-  if (!editable) return isRead ? <PassportDetailsView scan={scan} marathon={marathon} /> : <p className="text-muted-foreground text-sm">{status}</p>
+  const isRead = !!scan && !scan.failed
+  const status = <p className="text-muted-foreground text-sm">No passport details saved yet.</p>
+  if (!editable) return isRead ? <PassportDetailsView scan={scan} marathon={marathon} /> : status
 
   async function save() {
     setIsSaving(true)
@@ -147,8 +141,8 @@ export function PassportDetailsEditor({
 
   return (
     <div className="flex flex-col gap-1">
-      {isRead ? <PassportDetailsView scan={scan} marathon={marathon} /> : <p className="text-muted-foreground text-sm">{status}</p>}
-      <Button size="sm" variant="outline" className="self-start" onClick={() => setDraft(isReading ? {} : { ...scan })}>
+      {isRead ? <PassportDetailsView scan={scan} marathon={marathon} /> : status}
+      <Button size="sm" variant="outline" className="self-start" onClick={() => setDraft({ ...scan })}>
         {isRead ? 'Edit Details' : 'Enter Details'}
       </Button>
     </div>
