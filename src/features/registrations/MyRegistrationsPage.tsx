@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { Link, useLocation } from 'react-router-dom'
 import {
   AlertCircleIcon,
   BanIcon,
@@ -18,13 +18,13 @@ import {
 
 import { BibCountdown } from '@/components/BibCountdown'
 import { MarathonBanner } from '@/components/MarathonBanner'
-import { RouteLines } from '@/components/RouteLines'
 import { TicketSeam } from '@/components/TicketSeam'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter } from '@/components/ui/card'
 import { Spinner } from '@/components/ui/spinner'
 import { useAuthStore } from '@/features/auth/auth-store'
 import { useMarathonsByIds } from '@/features/marathons/use-marathons'
+import { CityHeader } from '@/features/marketing/CityFlight'
 import { BookingChat } from '@/features/messages/BookingChatDialog'
 import { cn } from '@/lib/utils'
 import type { Registration, RegistrationStatus } from '@/types'
@@ -38,14 +38,16 @@ import {
   canReopenWizard,
   canReRegister,
   getPendingActionStep,
+  getPipelineIndex,
   getRunnerCount,
   hasAllPassports,
+  isStepUnderWay,
   isPastDeposit,
   getRegistrationStatusMessage,
   getRegistrationTotalAmount,
   getWizardButtonLabel,
-  isOnFinalInvoice,
   hasChosenPackage,
+  PIPELINE_STEPS,
 } from './registration-flow'
 import { RegistrationWizard } from './RegistrationWizard'
 import { StatusBadge } from './StatusBadge'
@@ -85,29 +87,11 @@ const STATUS_ICON_BG: Record<RegistrationStatus, string> = {
 // Statuses off the happy path where a "race day in..." countdown no longer makes sense.
 const COUNTDOWN_HIDDEN_STATUSES: RegistrationStatus[] = ['rejected', 'cancelled', 'payment_rejected']
 
-// Mirrors the registrations.status pipeline documented in CLAUDE.md — the
-// happy-path progression a booking moves through from queue to confirmation.
-const PIPELINE_STEPS = ['Queued', 'Offered', 'Invoiced', 'Deposit', 'Balance', 'Confirmed'] as const
-
-const PIPELINE_INDEX: Partial<Record<RegistrationStatus, number>> = {
-  queued: 0,
-  accepted: 1,
-  terms_accepted: 2,
-  payment_submitted: 3,
-  payment_rejected: 3,
-  deposit_paid: 3,
-  final_invoiced: 4,
-  confirmed: 5,
-}
-
 /** Compact step tracker for the happy-path pipeline; renders nothing for terminal off-path statuses (rejected/cancelled) where a linear step count no longer applies. */
 function PipelineTracker({ registration }: { registration: Registration }) {
-  const { status } = registration
-  const baseIndex = PIPELINE_INDEX[status]
-  if (baseIndex === undefined) return null
-  // payment_submitted/payment_rejected are reused for the balance once a final invoice exists.
-  const currentIndex = baseIndex === 3 && isOnFinalInvoice(registration) ? 4 : baseIndex
-  const isDerailed = status === 'payment_rejected'
+  const currentIndex = getPipelineIndex(registration)
+  if (currentIndex === undefined) return null
+  const isDerailed = registration.status === 'payment_rejected'
 
   return (
     <div className="flex items-center" aria-hidden="true">
@@ -122,9 +106,11 @@ function PipelineTracker({ registration }: { registration: Registration }) {
                   'size-2.5 rounded-full border-2',
                   isCurrent && isDerailed
                     ? 'border-destructive bg-destructive'
-                    : isReached
-                      ? 'border-primary bg-primary'
-                      : 'border-border bg-background',
+                    : isCurrent && isStepUnderWay(registration)
+                      ? 'border-primary bg-background'
+                      : isReached
+                        ? 'border-primary bg-primary'
+                        : 'border-border bg-background',
                 )}
               />
               <span
@@ -196,6 +182,11 @@ export function MyRegistrationsPage() {
   const uid = useAuthStore((state) => state.firebaseUser?.uid)
   const profile = useAuthStore((state) => state.profile)
   const { registrations, isLoading } = useUserRegistrations(uid)
+  const { hash } = useLocation()
+  // Links from Home name the booking they mean.
+  useEffect(() => {
+    if (!isLoading && hash) document.getElementById(hash.slice(1))?.scrollIntoView()
+  }, [isLoading, hash])
   const marathonIds = registrations.map((r) => r.marathonId)
   const marathons = useMarathonsByIds(marathonIds)
   const [activeRegistrationId, setActiveRegistrationId] = useState<string | null>(null)
@@ -221,33 +212,10 @@ export function MyRegistrationsPage() {
 
   return (
     <>
-      <section className="relative overflow-hidden bg-gradient-to-br from-primary via-brand-navy to-[#041d3d] px-4 pt-14 pb-24 sm:pt-20 sm:pb-28">
-        <RouteLines className="pointer-events-none absolute inset-0 h-full w-full opacity-30" />
-        <svg
-          className="pointer-events-none absolute top-1/2 right-[-8%] h-[min(52vw,420px)] w-[min(52vw,420px)] -translate-y-1/2 opacity-90 max-sm:top-auto max-sm:right-[-22%] max-sm:bottom-[-18%] max-sm:h-[70vw] max-sm:w-[70vw] max-sm:translate-y-0 max-sm:opacity-40"
-          viewBox="0 0 300 300"
-          aria-hidden="true"
-        >
-          <circle cx="150" cy="150" r="130" fill="none" stroke="#fff" strokeOpacity="0.5" strokeWidth="1.5" />
-          <ellipse cx="150" cy="150" rx="52" ry="130" fill="none" stroke="#fff" strokeOpacity="0.5" strokeWidth="1.5" />
-          <ellipse cx="150" cy="150" rx="95" ry="130" fill="none" stroke="#fff" strokeOpacity="0.5" strokeWidth="1.5" />
-          <line x1="20" y1="150" x2="280" y2="150" stroke="#fff" strokeOpacity="0.5" strokeWidth="1.5" />
-          <line x1="35" y1="95" x2="265" y2="95" stroke="#fff" strokeOpacity="0.5" strokeWidth="1.5" />
-          <line x1="35" y1="205" x2="265" y2="205" stroke="#fff" strokeOpacity="0.5" strokeWidth="1.5" />
-        </svg>
-
-        <div className="relative mx-auto flex max-w-2xl flex-col items-center text-center">
-          <span className="mb-4 inline-flex items-center gap-2 text-xs font-semibold tracking-[0.2em] text-white/70 uppercase before:h-px before:w-6 before:bg-white/70 after:h-px after:w-6 after:bg-white/70">
-            Ticket Wallet
-          </span>
-          <h1 className="font-display max-w-[14ch] text-5xl leading-[0.95] tracking-wide text-white sm:text-6xl">
-            Your Bookings
-          </h1>
-          <p className="mt-5 max-w-[46ch] text-white/80">
-            Every marathon package you've queued for, reviewed, and confirmed — all in one place.
-          </p>
-        </div>
-      </section>
+      <CityHeader
+        title="Your Bookings"
+        description="Every marathon package you've queued for, reviewed, and confirmed — all in one place."
+      />
 
       {!isLoading && sorted.length > 0 && (
         <div className="relative z-10 mx-auto -mt-10 max-w-2xl px-4 sm:-mt-12">
@@ -293,7 +261,8 @@ export function MyRegistrationsPage() {
             return (
               <Card
                 key={registration.id}
-                className="group gap-0 overflow-hidden py-0 transition-all duration-200 hover:-translate-y-1 hover:border-primary/40 hover:shadow-lg"
+                id={registration.id}
+                className="group scroll-mt-20 gap-0 overflow-hidden py-0 transition-all duration-200 hover:-translate-y-1 hover:border-primary/40 hover:shadow-lg"
               >
                 <MarathonBanner
                   url={marathon?.bannerImageUrl}

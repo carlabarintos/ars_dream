@@ -1,21 +1,10 @@
 import { PauseIcon, PlayIcon } from 'lucide-react'
-import { useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useState, type CSSProperties, type ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
 
 import { Button } from '@/components/ui/button'
-import { CourseStage } from '@/features/marketing/CourseStage'
-import { COURSES, MARATHON_KM, canFly, type CourseId, type Gate } from '@/features/marketing/courses/courses'
-
-/** The stretch of each course shown behind the form, in kilometres, and the landmark on it. */
-const STRETCHES: Record<CourseId, { from: number; to: number; place: string }> = {
-  'new-york': { from: 0, to: 4, place: 'Verrazzano-Narrows Bridge' },
-  berlin: { from: 38.6, to: 42.1, place: 'Brandenburg Gate' },
-  london: { from: 17.6, to: 21.6, place: 'Tower Bridge' },
-  tokyo: { from: 33.6, to: 37.2, place: 'Tokyo Tower' },
-  sydney: { from: 0.2, to: 4.2, place: 'Harbour Bridge' },
-}
-
-const NO_GATES: Gate[] = []
+import { CourseTour } from '@/features/marketing/CourseTour'
+import { COURSES, STRETCHES, canFly } from '@/features/marketing/courses/courses'
 
 /**
  * The page around the account forms: a run that goes from city to city, starting with the one being looked at on
@@ -26,10 +15,9 @@ export function StartLine({ title, description, children }: { title: string; des
   const [index, setIndex] = useState(() => Math.max(COURSES.findIndex((c) => c.id === state?.city), 0))
   const [paused, setPaused] = useState(false)
   const [flying] = useState(canFly)
-  const openingsRef = useRef([{ center: 0.42, size: 0.6 }, { center: 0.42, size: 0.6 }])
 
   const course = COURSES[index]
-  const { from, to, place } = STRETCHES[course.id]
+  const { place } = STRETCHES[course.id]
 
   return (
     <div
@@ -39,16 +27,11 @@ export function StartLine({ title, description, children }: { title: string; des
       {/* On phones the picture takes whatever height the form leaves; on wide screens it fills the page. */}
       <div className="relative -mb-8 min-h-32 flex-1 lg:absolute lg:inset-0 lg:mb-0">
         <div className="absolute inset-0 overflow-hidden" aria-hidden="true">
-          <CourseStage
+          <CourseTour
             course={course}
-            gates={NO_GATES}
-            openingsRef={openingsRef}
-            tour={{
-              from: from / MARATHON_KM,
-              to: to / MARATHON_KM,
-              paused,
-              onEnd: () => setIndex((index + 1) % COURSES.length),
-            }}
+            stretch={STRETCHES[course.id]}
+            paused={paused}
+            onEnd={() => setIndex((index + 1) % COURSES.length)}
             mapClassName="absolute inset-4 h-[calc(100%-2rem)] w-[calc(100%-2rem)] lg:left-[50%] lg:w-[46%]"
           />
           {/* Fades the picture into the page: downwards on phones, to the left on wide screens. */}

@@ -157,3 +157,33 @@ export const COURSES: Course[] = [
     ],
   },
 ]
+
+/** The course a tour runs on, from its title and location; undefined for races we have no map of. */
+export const findCourse = ({ title, location }: { title: string; location: string }) =>
+  COURSES.find(({ city }) => `${title} ${location}`.toLowerCase().includes(city.toLowerCase()))
+
+/** The stretch of each course shown behind the account forms, in kilometres, and the landmark on it. */
+export const STRETCHES: Record<CourseId, { from: number; to: number; place: string }> = {
+  'new-york': { from: 0, to: 4, place: 'Verrazzano-Narrows Bridge' },
+  berlin: { from: 38.6, to: 42.1, place: 'Brandenburg Gate' },
+  london: { from: 17.6, to: 21.6, place: 'Tower Bridge' },
+  tokyo: { from: 33.6, to: 37.2, place: 'Tokyo Tower' },
+  sydney: { from: 0.2, to: 4.2, place: 'Harbour Bridge' },
+}
+
+export interface Flight {
+  course: Course
+  /** In kilometres along the course. */
+  stretch: { from: number; to: number }
+}
+
+const FLIGHT_KM = 3.6
+
+/** The next city to fly over: the race's own, or a random one other than the last for a race we have no map of. */
+export function planFlight(own?: Course, previous?: Course): Flight {
+  const others = COURSES.filter((c) => c !== previous)
+  const course = own ?? others[Math.floor(Math.random() * others.length)]
+  // The same city twice in a row carries on somewhere else along the course.
+  const from = course === previous ? Math.random() * (MARATHON_KM - FLIGHT_KM) : STRETCHES[course.id].from
+  return { course, stretch: { from, to: from + FLIGHT_KM } }
+}

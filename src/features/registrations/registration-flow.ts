@@ -95,6 +95,34 @@ export function isOnFinalInvoice(registration: Registration) {
   return registration.finalInvoice != null
 }
 
+// Mirrors the registrations.status pipeline documented in CLAUDE.md — the
+// happy-path progression a booking moves through from queue to confirmation.
+export const PIPELINE_STEPS = ['Queued', 'Offered', 'Invoiced', 'Deposit', 'Balance', 'Confirmed'] as const
+
+const PIPELINE_INDEX: Partial<Record<RegistrationStatus, number>> = {
+  queued: 0,
+  accepted: 1,
+  terms_accepted: 2,
+  payment_submitted: 3,
+  payment_rejected: 3,
+  deposit_paid: 3,
+  final_invoiced: 4,
+  confirmed: 5,
+}
+
+/** Which of PIPELINE_STEPS a booking is on; undefined once rejected or cancelled. */
+export function getPipelineIndex(registration: Registration) {
+  const index = PIPELINE_INDEX[registration.status]
+  // payment_submitted/payment_rejected are reused for the balance once a final invoice exists.
+  return index === 3 && isOnFinalInvoice(registration) ? 4 : index
+}
+
+// The step's money is due, under review or sent back.
+const STEP_UNDER_WAY: RegistrationStatus[] = ['payment_submitted', 'payment_rejected', 'final_invoiced']
+
+/** Whether the booking's current step is still in progress rather than done. */
+export const isStepUnderWay = (registration: Registration) => STEP_UNDER_WAY.includes(registration.status)
+
 /** The invoice lines for the registration's current package and add-ons. */
 export function getPackageInvoiceLines(registration: Pick<Registration, 'packageName' | 'packagePriceAmount' | 'selectedAddOns'>): InvoiceLineItem[] {
   return [
@@ -169,6 +197,7 @@ export function getRegistrationStatusMessage(registration: Registration, maratho
       : 'A slot has been transferred to you. Accept the terms & conditions to take it over.'
   }
   if (isOverdue(registration)) {
+    if (registration.status === 'accepted') return 'Overdue: the time to accept your offer has passed. Accept it now if you still want your slot, as it may be cancelled otherwise.'
     return registration.status === 'final_invoiced'
       ? 'Overdue: your final invoice due date has passed. Pay your balance and upload your proof now — your slot may be cancelled otherwise.'
       : 'Overdue: your deposit due date has passed. Submit your proof of payment now — your slot may be cancelled otherwise.'
@@ -195,6 +224,9 @@ export function getRegistrationStatusMessage(registration: Registration, maratho
       }
       return "Deposit received — your slot is locked in. We'll go over add-ons with you in this booking's messages, then send your final invoice."
     case 'final_invoiced':
+      if (!hasSubmittedBookingDetails(registration, marathon)) {
+        return 'Your final invoice is ready. Before you pay the balance, upload a photo of your passport bio page and answer the event questionnaire (if any).'
+      }
       return 'Your final invoice is ready. Review it, accept the terms & conditions, and upload your proof of payment for the balance.'
     case 'payment_rejected':
       return registration.adminNote

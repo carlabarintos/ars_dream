@@ -75,6 +75,8 @@ export interface SceneProps {
   scrollRef?: RefObject<number>
   /** Without scrolling: opens on the whole course, runs one stretch of it (each end 0..1), rises again and ends. */
   tour?: { from: number; to: number; paused: boolean; onEnd: () => void }
+  /** What the city fades into, matching the page behind it. */
+  sky?: string
 }
 
 // Seconds into a tour at which the camera starts down, is down, starts up, is up, and the picture has faded.
@@ -305,7 +307,7 @@ function Landmark({ id, course, terrain, curve, runRef }: {
   )
 }
 
-function World({ course, gates, openingsRef, scrollRef, tour }: SceneProps) {
+function World({ course, gates, openingsRef, scrollRef, tour, sky = NIGHT }: SceneProps) {
   const city = use(loadCity(course.id))
   const invalidate = useThree((state) => state.invalidate)
   const scene = useThree((state) => state.scene)
@@ -382,7 +384,11 @@ function World({ course, gates, openingsRef, scrollRef, tour }: SceneProps) {
       if (!tour.paused && tourRef.current < end) {
         tourRef.current += Math.min(delta, 0.05)
         invalidate()
-        if (tourRef.current >= end) tour.onEnd()
+        if (tourRef.current >= end) {
+          // Back to the start, for a tour that stays in the same city.
+          tourRef.current = 0
+          tour.onEnd()
+        }
       }
       const t = tourRef.current
       run = MathUtils.lerp(tour.from, tour.to, t / end)
@@ -428,7 +434,7 @@ function World({ course, gates, openingsRef, scrollRef, tour }: SceneProps) {
 
   return (
     <>
-      <fog attach="fog" args={[NIGHT, 1.6, 6.5]} />
+      <fog attach="fog" args={[sky, 1.6, 6.5]} />
       <hemisphereLight args={['#a9c8ff', '#0a2350', 1.6]} />
       <directionalLight position={[-6, 8, 3]} intensity={2.2} color="#fff1d6" />
 
@@ -483,7 +489,7 @@ function World({ course, gates, openingsRef, scrollRef, tour }: SceneProps) {
 export default function CourseScene(props: SceneProps) {
   return (
     <Canvas flat frameloop="demand" dpr={[1, 1.75]} camera={{ fov: 42, near: 0.08, far: 200 }}>
-      <color attach="background" args={[NIGHT]} />
+      <color attach="background" args={[props.sky ?? NIGHT]} />
       <Suspense fallback={null}>
         <World key={props.course.id} {...props} />
       </Suspense>

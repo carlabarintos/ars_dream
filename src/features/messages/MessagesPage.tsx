@@ -1,10 +1,11 @@
 import { useEffect } from 'react'
+import { useLocation } from 'react-router-dom'
 
-import { RouteLines } from '@/components/RouteLines'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Spinner } from '@/components/ui/spinner'
 import { useAuthStore } from '@/features/auth/auth-store'
 import { formatUserName, useUserProfilesByIds } from '@/features/auth/use-user-profiles'
+import { CityHeader } from '@/features/marketing/CityFlight'
 import { useUserRegistrations } from '@/features/registrations/use-registrations'
 
 import { isAnnouncementVisibleTo, markPersonalThreadRead, sendGroupMessage, sendPersonalMessage } from './api'
@@ -106,6 +107,7 @@ function CommunityTab({ uid }: { uid: string }) {
 }
 
 export function MessagesPage() {
+  const { state } = useLocation()
   const uid = useAuthStore((state) => state.firebaseUser?.uid)
   const role = useAuthStore((state) => state.profile?.role)
 
@@ -113,35 +115,12 @@ export function MessagesPage() {
 
   return (
     <>
-      <section className="relative overflow-hidden bg-gradient-to-br from-primary via-brand-navy to-[#041d3d] px-4 pt-14 pb-24 sm:pt-20 sm:pb-28">
-        <RouteLines className="pointer-events-none absolute inset-0 h-full w-full opacity-30" />
-        <svg
-          className="pointer-events-none absolute top-1/2 right-[-8%] h-[min(52vw,420px)] w-[min(52vw,420px)] -translate-y-1/2 opacity-90 max-sm:top-auto max-sm:right-[-22%] max-sm:bottom-[-18%] max-sm:h-[70vw] max-sm:w-[70vw] max-sm:translate-y-0 max-sm:opacity-40"
-          viewBox="0 0 300 300"
-          aria-hidden="true"
-        >
-          <circle cx="150" cy="150" r="130" fill="none" stroke="#fff" strokeOpacity="0.5" strokeWidth="1.5" />
-          <ellipse cx="150" cy="150" rx="52" ry="130" fill="none" stroke="#fff" strokeOpacity="0.5" strokeWidth="1.5" />
-          <ellipse cx="150" cy="150" rx="95" ry="130" fill="none" stroke="#fff" strokeOpacity="0.5" strokeWidth="1.5" />
-          <line x1="20" y1="150" x2="280" y2="150" stroke="#fff" strokeOpacity="0.5" strokeWidth="1.5" />
-          <line x1="35" y1="95" x2="265" y2="95" stroke="#fff" strokeOpacity="0.5" strokeWidth="1.5" />
-          <line x1="35" y1="205" x2="265" y2="205" stroke="#fff" strokeOpacity="0.5" strokeWidth="1.5" />
-        </svg>
+      <CityHeader
+        title="Let's Talk"
+        description="Chat with our team, catch up on announcements, or say hi to other travelers."
+      />
 
-        <div className="relative mx-auto flex max-w-2xl flex-col items-center text-center">
-          <span className="mb-4 inline-flex items-center gap-2 text-xs font-semibold tracking-[0.2em] text-white/70 uppercase before:h-px before:w-6 before:bg-white/70 after:h-px after:w-6 after:bg-white/70">
-            Inbox
-          </span>
-          <h1 className="font-display max-w-[14ch] text-5xl leading-[0.95] tracking-wide text-white sm:text-6xl">
-            Let's Talk
-          </h1>
-          <p className="mt-5 max-w-[46ch] text-white/80">
-            Chat with our team, catch up on announcements, or say hi to other travelers.
-          </p>
-        </div>
-      </section>
-
-      <Tabs defaultValue={role === 'admin' ? 'announcements' : 'support'}>
+      <Tabs defaultValue={state?.tab ?? (role === 'admin' ? 'announcements' : 'support')}>
         <div className="relative z-10 mx-auto -mt-10 max-w-2xl px-4 sm:-mt-12">
           <TabsList className="border-border bg-card h-auto w-full gap-1 rounded-2xl border p-1.5 shadow-lg sm:p-2">
             {role !== 'admin' && (
