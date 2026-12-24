@@ -59,7 +59,7 @@ function WriteReviewDialog() {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button size="lg" variant="outline">
+        <Button size="lg" variant="secondary">
           Write a Review
         </Button>
       </DialogTrigger>
@@ -176,7 +176,7 @@ export function ReviewsSection({ className = 'max-w-7xl pb-24 sm:pb-32' }: { cla
   }, [reviews.length, hasMore])
 
   return (
-    <section className={`mx-auto w-full px-4 ${className}`}>
+    <section className={`@container mx-auto w-full px-4 ${className}`}>
       <div className="sd-reveal flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <h2 className="font-display text-5xl tracking-wide sm:text-6xl">From our runners.</h2>
         <WriteReviewDialog />
@@ -199,7 +199,7 @@ export function ReviewsSection({ className = 'max-w-7xl pb-24 sm:pb-32' }: { cla
                 key={review.id}
                 review={review}
                 clamp
-                className="w-[85%] shrink-0 snap-start sm:w-[calc((100%-1.25rem)/2)] lg:w-[calc((100%-2.5rem)/3)]"
+                className="w-[85%] shrink-0 snap-start @lg:w-[calc((100%-1.25rem)/2)] @4xl:w-[calc((100%-2.5rem)/3)]"
               />
             ))}
           </div>

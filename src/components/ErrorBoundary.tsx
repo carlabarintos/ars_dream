@@ -7,6 +7,8 @@ import { captureException } from '@/lib/sentry'
 
 interface Props {
   children: ReactNode
+  /** Shown instead of the full-page message, for a part the page can do without. */
+  fallback?: ReactNode
 }
 
 interface State {
@@ -29,6 +31,7 @@ export class ErrorBoundary extends Component<Props, State> {
 
   render() {
     if (!this.state.error) return this.props.children
+    if (this.props.fallback) return this.props.fallback
 
     return (
       <div className="relative flex min-h-svh flex-col items-center justify-center gap-6 overflow-hidden bg-gradient-to-br from-primary via-brand-navy to-[#041d3d] px-6 text-center">

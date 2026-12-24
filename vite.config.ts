@@ -29,6 +29,8 @@ export default defineConfig({
       filename: 'sw.ts',
       injectManifest: {
         globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
+        // The landing page's 3D is big and signed-in users never see it, so don't cache it up front.
+        globIgnores: ['**/CourseScene-*.js', '**/*.city-*.js', '**/*.ground-*.png'],
       },
       includeAssets: ['favicon.png', 'favicon-64.png', 'apple-touch-icon.png'],
       manifest: {
