@@ -32,6 +32,7 @@ import { ExportImportControls } from './export-import/ExportImportControls'
 import { MarathonFormDialog } from './MarathonFormDialog'
 import { hasUnseenActivity } from './use-acknowledge-marathon'
 import { NotificationSettingsDialog } from './NotificationSettingsDialog'
+import { ShrinkImagesButton } from './ShrinkImagesButton'
 
 const STATUS_VARIANT: Record<MarathonStatus, 'secondary' | 'success' | 'destructive'> = {
   draft: 'secondary',
@@ -144,6 +145,7 @@ export function AdminDashboard() {
           <ExportImportControls />
           <CsvWaitlistImportDialog marathons={marathons} />
           <NotificationSettingsDialog />
+          <ShrinkImagesButton />
           <ClearDataDialog />
           <MarathonFormDialog />
         </div>

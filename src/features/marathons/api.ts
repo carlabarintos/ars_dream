@@ -94,6 +94,17 @@ async function uploadPublicImage(folder: string, file: File): Promise<string> {
   return getDownloadURL(storageRef)
 }
 
+const shrinkMarathonImagesCallable = httpsCallable<
+  undefined,
+  { processed: number; failed: number; bytesBefore: number; bytesAfter: number }
+>(functions, 'shrinkMarathonImages', { timeout: 540_000 }) // As long as the function itself may run; the default is 70 s.
+
+/** Shrinks every marathon image uploaded before uploadPublicImage did it, keeping their URLs. Skips ones already done. */
+export async function shrinkMarathonImages() {
+  const result = await shrinkMarathonImagesCallable()
+  return result.data
+}
+
 /** Uploads an admin-selected package photo and returns its public download URL, for use in `MarathonPackage.photoUrls`. */
 export async function uploadMarathonPackagePhoto(file: File): Promise<string> {
   return uploadPublicImage('marathon-packages', file)

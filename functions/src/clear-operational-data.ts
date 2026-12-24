@@ -105,6 +105,7 @@ export const clearOperationalData = onCall(
   await Promise.all([
     deleteStoragePrefix('marathon-banners/'),
     deleteStoragePrefix('marathon-packages/'),
+    deleteStoragePrefix('image-originals/'),
     deleteStoragePrefix('announcement-banners/'),
     ...registrationsToDelete.map((d) => deleteStoragePrefix(`proof-of-payment/${d.id}/`)),
     ...registrationsToDelete.map((d) => deleteStoragePrefix(`passports/${d.id}/`)),
