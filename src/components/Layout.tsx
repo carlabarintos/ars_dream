@@ -48,8 +48,9 @@ export function Layout({ children }: { children: ReactNode }) {
     <div className="flex min-h-svh flex-col">
       <header
         className={cn(
-          'sticky top-0 z-40',
-          isNight ? 'dark text-foreground bg-[#04122b]' : 'border-border border-b bg-background/80 backdrop-blur',
+          // Solid, in the blue of the city headers: see-through, it turns murky once they scroll under it.
+          'dark text-foreground sticky top-0 z-40',
+          isNight ? 'bg-[#04122b]' : 'bg-[#1d67cd]',
         )}
       >
         <div
@@ -106,7 +107,7 @@ export function Layout({ children }: { children: ReactNode }) {
                 <Button
                   size={isNight ? 'default' : 'sm'}
                   asChild
-                  className={cn(isNight && 'bg-[#17386f] bg-none text-white hover:bg-[#25509a]')}
+                  className="bg-[#17386f] bg-none text-white hover:bg-[#25509a]"
                 >
                   <Link to="/sign-in">Sign in</Link>
                 </Button>
