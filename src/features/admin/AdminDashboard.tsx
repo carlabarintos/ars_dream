@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp } from 'lucide-react'
+import { ChevronDownIcon, EllipsisIcon } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -13,7 +13,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { useAuthStore } from '@/features/auth/auth-store'
 import {
   compareManualOrder,
@@ -22,23 +28,14 @@ import {
   setMarathonStatus,
   unpublishMarathon,
 } from '@/features/marathons/api'
+import { formatEventDate } from '@/features/marathons/marathon-status'
 import { useAllMarathons } from '@/features/marathons/use-marathons'
 import type { Marathon, MarathonStatus } from '@/types'
 
+import { AdminToolsDialog } from './AdminToolsDialog'
 import { logAdminAction } from './audit-log/api'
-import { CsvWaitlistImportDialog } from './CsvWaitlistImportDialog'
-import { ClearDataDialog } from './danger-zone/ClearDataDialog'
-import { ExportImportControls } from './export-import/ExportImportControls'
 import { MarathonFormDialog } from './MarathonFormDialog'
 import { hasUnseenActivity } from './use-acknowledge-marathon'
-import { NotificationSettingsDialog } from './NotificationSettingsDialog'
-import { ShrinkImagesButton } from './ShrinkImagesButton'
-
-const STATUS_VARIANT: Record<MarathonStatus, 'secondary' | 'success' | 'destructive'> = {
-  draft: 'secondary',
-  published: 'success',
-  closed: 'destructive',
-}
 
 export function AdminDashboard() {
   const { marathons, isLoading } = useAllMarathons()
@@ -48,13 +45,15 @@ export function AdminDashboard() {
   const [reopening, setReopening] = useState<Marathon | null>(null)
   const [isReopening, setIsReopening] = useState(false)
   const [isReordering, setIsReordering] = useState(false)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [toolsOpen, setToolsOpen] = useState(false)
 
   // Open = draft or published. Date-TBA marathons can't be ordered by date, so the admin orders them by hand
   const open = marathons.filter((m) => m.status !== 'closed')
   const tbaMarathons = open.filter((m) => !m.eventDate).sort(compareManualOrder)
   const groups = [
     { label: 'Open', rows: open.filter((m) => m.eventDate) },
-    { label: 'Open — Date TBA', rows: tbaMarathons },
+    { label: 'Open, date TBA', rows: tbaMarathons },
     { label: 'Closed', rows: marathons.filter((m) => m.status === 'closed') },
   ].filter((group) => group.rows.length > 0)
 
@@ -115,160 +114,162 @@ export function AdminDashboard() {
 
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-8">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="font-display text-4xl tracking-wide">Admin</h1>
-          <p className="text-muted-foreground mt-1">Manage marathon tours and review registrations.</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" asChild>
-            <Link to="/admin/users">Manage Users</Link>
-          </Button>
-          <Button variant="outline" asChild>
-            <Link to="/admin/questionnaire-templates">Manage Questionnaire Templates</Link>
-          </Button>
-          <Button variant="outline" asChild>
-            <Link to="/admin/audit-log">Audit Log</Link>
-          </Button>
-          <Button variant="outline" asChild>
-            <Link to="/admin/revenue">Revenue</Link>
-          </Button>
-          <Button variant="outline" asChild>
-            <Link to="/admin/funnel-analytics">Funnel Analytics</Link>
-          </Button>
-          <Button variant="outline" asChild>
-            <Link to="/admin/legal-content">Legal Pages</Link>
-          </Button>
-          <Button variant="outline" asChild>
-            <Link to="/admin/reviews">Reviews</Link>
-          </Button>
-          <ExportImportControls />
-          <CsvWaitlistImportDialog marathons={marathons} />
-          <NotificationSettingsDialog />
-          <ShrinkImagesButton />
-          <ClearDataDialog />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="font-display text-4xl tracking-wide">Marathons</h1>
+        <div className="flex gap-2">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button id="admin-more" variant="outline">
+                More <ChevronDownIcon />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem asChild>
+                <Link to="/admin/revenue">Revenue</Link>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <Link to="/admin/funnel-analytics">Funnel Analytics</Link>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <Link to="/admin/reviews">Reviews</Link>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <Link to="/admin/legal-content">Legal Pages</Link>
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => setToolsOpen(true)}>Data & Settings…</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <MarathonFormDialog />
         </div>
       </div>
 
       {isLoading ? (
         <p className="text-muted-foreground">Loading…</p>
+      ) : groups.length === 0 ? (
+        <p className="text-muted-foreground">No marathons yet.</p>
       ) : (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Title</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Spots</TableHead>
-              <TableHead>Event Date</TableHead>
-              <TableHead className="text-right">Actions</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {groups.flatMap((group) => [
-              <TableRow key={group.label} className="hover:bg-transparent">
-                <TableCell colSpan={5} className="text-muted-foreground pt-6 text-xs font-semibold tracking-wide uppercase">
-                  {group.label}
-                </TableCell>
-              </TableRow>,
-              ...group.rows.map((marathon, index) => (
-              <TableRow key={marathon.id}>
-                <TableCell className="font-medium">
-                  {group.rows === tbaMarathons && (
-                    <span className="mr-2 inline-flex align-middle">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="size-6"
-                        aria-label={`Move ${marathon.title} up`}
-                        disabled={isReordering || index === 0}
-                        onClick={() => handleMove(index, -1)}
-                      >
-                        <ChevronUp />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="size-6"
-                        aria-label={`Move ${marathon.title} down`}
-                        disabled={isReordering || index === tbaMarathons.length - 1}
-                        onClick={() => handleMove(index, 1)}
-                      >
-                        <ChevronDown />
-                      </Button>
-                    </span>
-                  )}
-                  {marathon.title}
-                  {hasUnseenActivity(marathon, actorProfile) && (
-                    <span
-                      className="bg-destructive ml-2 inline-block size-2 rounded-full align-middle"
-                      title="New activity since you last opened this marathon"
-                      aria-label="New activity"
-                    />
-                  )}
-                  {marathon.code && <span className="text-muted-foreground ml-2 font-mono text-xs">{marathon.code}</span>}
-                </TableCell>
-                <TableCell>
-                  <Badge variant={STATUS_VARIANT[marathon.status]}>{marathon.status}</Badge>
-                </TableCell>
-                <TableCell>
-                  {marathon.confirmedCount}/{marathon.capacity || 'TBA'}
-                </TableCell>
-                <TableCell>{marathon.eventDate?.toDate().toLocaleDateString() ?? 'TBA'}</TableCell>
-                <TableCell className="flex justify-end gap-2">
-                  <MarathonFormDialog marathon={marathon} />
-                  <Button variant="outline" size="sm" asChild>
-                    <Link to={`/admin/marathons/${marathon.id}/queue`}>Queue</Link>
-                  </Button>
-                  <Button variant="outline" size="sm" asChild>
-                    <Link to={`/admin/marathons/${marathon.id}/payments`}>Payments</Link>
-                  </Button>
-                  {(marathon.questions ?? []).length > 0 && (
+        groups.map((group) => (
+          <section key={group.label} className="flex flex-col gap-2">
+            <h2 className="text-muted-foreground text-sm font-semibold">
+              {group.label} ({group.rows.length})
+            </h2>
+            <ul className="bg-card divide-border border-border divide-y rounded-xl border">
+              {group.rows.map((marathon, index) => (
+                <li key={marathon.id} className="flex flex-wrap items-center gap-x-6 gap-y-1 px-4 py-3">
+                  <div className="min-w-0 basis-full lg:flex-1 lg:basis-0">
+                    <div className="flex items-center gap-2">
+                      <Link to={`/admin/marathons/${marathon.id}/queue`} className="font-semibold hover:underline">
+                        {marathon.title}
+                      </Link>
+                      {hasUnseenActivity(marathon, actorProfile) && (
+                        <span
+                          role="img"
+                          className="bg-destructive size-2 shrink-0 rounded-full"
+                          title="New activity since you last opened this marathon"
+                          aria-label="New activity"
+                        />
+                      )}
+                      {marathon.status === 'draft' && <Badge variant="secondary">Draft</Badge>}
+                    </div>
+                    {marathon.code && <p className="text-muted-foreground font-mono text-xs">{marathon.code}</p>}
+                  </div>
+                  <span className="text-muted-foreground text-sm lg:w-28">
+                    {formatEventDate(marathon.eventDate?.toDate())}
+                  </span>
+                  <span className="text-sm tabular-nums lg:w-32 lg:text-right">
+                    {marathon.confirmedCount} / {marathon.capacity || 'TBA'}{' '}
+                    <span className="text-muted-foreground">spots</span>
+                  </span>
+                  <div className="ml-auto flex items-center gap-1">
                     <Button variant="outline" size="sm" asChild>
-                      <Link to={`/admin/marathons/${marathon.id}/responses`}>Responses</Link>
+                      <Link to={`/admin/marathons/${marathon.id}/queue`}>Queue</Link>
                     </Button>
-                  )}
-                  {marathon.status === 'draft' && (
-                    <Button
-                      size="sm"
-                      loading={updatingId === marathon.id}
-                      onClick={() => handleStatusChange(marathon, 'published')}
-                    >
-                      Publish
+                    <Button variant="outline" size="sm" asChild>
+                      <Link to={`/admin/marathons/${marathon.id}/payments`}>Payments</Link>
                     </Button>
-                  )}
-                  {marathon.status === 'closed' && (
-                    <Button size="sm" onClick={() => setReopening(marathon)}>
-                      Reopen
-                    </Button>
-                  )}
-                  {marathon.status === 'published' && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={updatingId === marathon.id}
-                      onClick={() => handleStatusChange(marathon, 'draft')}
-                    >
-                      Back to draft
-                    </Button>
-                  )}
-                  {marathon.status === 'published' && (
-                    <Button
-                      variant="destructive"
-                      size="sm"
-                      loading={updatingId === marathon.id}
-                      onClick={() => handleStatusChange(marathon, 'closed')}
-                    >
-                      Close
-                    </Button>
-                  )}
-                </TableCell>
-              </TableRow>
-              )),
-            ])}
-          </TableBody>
-        </Table>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          id={`actions-${marathon.id}`}
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`More actions for ${marathon.title}`}
+                          disabled={updatingId === marathon.id}
+                        >
+                          <EllipsisIcon />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem onSelect={() => setEditingId(marathon.id)}>Edit</DropdownMenuItem>
+                        {(marathon.questions ?? []).length > 0 && (
+                          <DropdownMenuItem asChild>
+                            <Link to={`/admin/marathons/${marathon.id}/responses`}>Responses</Link>
+                          </DropdownMenuItem>
+                        )}
+                        {group.rows === tbaMarathons && tbaMarathons.length > 1 && (
+                          <>
+                            <DropdownMenuSeparator />
+                            {/* preventDefault keeps the menu open, so moving several places is several clicks in one spot. */}
+                            <DropdownMenuItem
+                              disabled={isReordering || index === 0}
+                              onSelect={(e) => {
+                                e.preventDefault()
+                                void handleMove(index, -1)
+                              }}
+                            >
+                              Move up
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              disabled={isReordering || index === tbaMarathons.length - 1}
+                              onSelect={(e) => {
+                                e.preventDefault()
+                                void handleMove(index, 1)
+                              }}
+                            >
+                              Move down
+                            </DropdownMenuItem>
+                          </>
+                        )}
+                        <DropdownMenuSeparator />
+                        {marathon.status === 'draft' && (
+                          <DropdownMenuItem onSelect={() => handleStatusChange(marathon, 'published')}>
+                            Publish
+                          </DropdownMenuItem>
+                        )}
+                        {marathon.status === 'published' && (
+                          <>
+                            <DropdownMenuItem onSelect={() => handleStatusChange(marathon, 'draft')}>
+                              Back to draft
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              variant="destructive"
+                              onSelect={() => handleStatusChange(marathon, 'closed')}
+                            >
+                              Close
+                            </DropdownMenuItem>
+                          </>
+                        )}
+                        {marathon.status === 'closed' && (
+                          <DropdownMenuItem onSelect={() => setReopening(marathon)}>Reopen</DropdownMenuItem>
+                        )}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                    <MarathonFormDialog
+                      marathon={marathon}
+                      open={editingId === marathon.id}
+                      onOpenChange={(open) => setEditingId(open ? marathon.id : null)}
+                      returnFocusId={`actions-${marathon.id}`}
+                    />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))
       )}
+
+      <AdminToolsDialog marathons={marathons} open={toolsOpen} onOpenChange={setToolsOpen} returnFocusId="admin-more" />
 
       <Dialog open={!!reopening} onOpenChange={(open) => !open && setReopening(null)}>
         <DialogContent>

@@ -133,14 +133,24 @@ function toQuestions(questionnaires: QuestionnaireRow[]): MarathonQuestion[] {
 export function MarathonFormDialog({
   marathon,
   trigger,
+  open: controlledOpen,
+  onOpenChange,
+  returnFocusId,
 }: {
   /** When provided, the dialog edits this marathon instead of creating a new one. */
   marathon?: Marathon
   /** Custom trigger element; defaults to a "New Marathon" or "Edit" button. */
   trigger?: ReactNode
+  /** Pass both to open it from elsewhere (e.g. a menu item); no trigger is shown then. */
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+  /** With `open`: element to focus on close, since a menu item that opened this is gone by then. */
+  returnFocusId?: string
 }) {
   const isEditing = marathon != null
-  const [open, setOpen] = useState(false)
+  const [ownOpen, setOwnOpen] = useState(false)
+  const open = controlledOpen ?? ownOpen
+  const setOpen = onOpenChange ?? setOwnOpen
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [packageRows, setPackageRows] = useState<PackageRow[]>(() => toPackageRows(marathon?.packages))
   const [questionnaires, setQuestionnaires] = useState<QuestionnaireRow[]>(() => toQuestionnaireRows(marathon))
@@ -475,15 +485,20 @@ export function MarathonFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        {trigger ?? (
-          <Button variant={isEditing ? 'outline' : 'default'} size={isEditing ? 'sm' : 'default'}>
-            {isEditing ? 'Edit' : 'New Marathon'}
-          </Button>
-        )}
-      </DialogTrigger>
+      {!onOpenChange && (
+        <DialogTrigger asChild>
+          {trigger ?? (
+            <Button variant={isEditing ? 'outline' : 'default'} size={isEditing ? 'sm' : 'default'}>
+              {isEditing ? 'Edit' : 'New Marathon'}
+            </Button>
+          )}
+        </DialogTrigger>
+      )}
       {/* Fixed height so switching tabs doesn't resize the dialog; only the tab body scrolls. */}
-      <DialogContent className="flex h-[90dvh] w-[calc(100%-2rem)] max-w-4xl flex-col gap-0 overflow-hidden p-0">
+      <DialogContent
+        className="flex h-[90dvh] w-[calc(100%-2rem)] max-w-4xl flex-col gap-0 overflow-hidden p-0"
+        onCloseAutoFocus={() => returnFocusId && document.getElementById(returnFocusId)?.focus()}
+      >
         <form
           ref={formRef}
           onSubmit={handleSubmit}
